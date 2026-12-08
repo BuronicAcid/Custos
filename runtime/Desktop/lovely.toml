@@ -1,0 +1,12 @@
+[manifest]
+version = "1.0.0"
+priority = 0
+
+# A standalone instance uses local saves and has no Steam session.
+[[patches]]
+[patches.pattern]
+target = "main.lua"
+pattern = "if os == 'OS X' or os == 'Windows'*then"
+position = "at"
+payload = "if false then"
+match_indent = true

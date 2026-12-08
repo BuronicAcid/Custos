@@ -1,0 +1,49 @@
+[manifest]
+version = "1.0.0"
+priority = 0
+
+[[patches]]
+[patches.pattern]
+target = "functions/common_events.lua"
+pattern = "G.VIBRATION = 0"
+position = "before"
+payload = """
+local impact = G.CUSTOS_CARD_IMPACT and 1 or 0
+G.CUSTOS_CARD_IMPACT = nil
+if G.VIBRATION > 0 then
+    impact = math.max(impact, G.VIBRATION >= 1.5 and 3 or G.VIBRATION >= 1 and 2 or 1)
+end
+if impact > 0 and G.SETTINGS.rumble ~= false and not G.CONTROLLER.GAMEPAD.object then
+    require("custos.impact")(impact)
+end
+"""
+match_indent = true
+
+[[patches]]
+[patches.pattern]
+target = "globals.lua"
+pattern = "self.F_RUMBLE = nil*"
+position = "after"
+payload = "self.F_RUMBLE = 1"
+match_indent = true
+
+# Preserve logical font metrics while keeping the mobile glyph raster bounded.
+[[patches]]
+[patches.regex]
+target = "game.lua"
+pattern = "love\\.graphics\\.newFont\\( v\\.file, v\\.render_scale\\)"
+position = "at"
+payload = "love.graphics.newFont(v.file, v.render_scale, 'normal', math.min(1, 72 / v.render_scale))"
+
+[[patches]]
+[patches.module]
+name = "custos.impact"
+source = "impact.lua"
+
+[[patches]]
+[patches.pattern]
+target = "card.lua"
+pattern = "function Card:click()"
+position = "after"
+payload = "G.CUSTOS_CARD_IMPACT = true"
+match_indent = true

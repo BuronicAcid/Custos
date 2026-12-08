@@ -1,0 +1,20 @@
+name: CustosAcceptance
+options:
+  deploymentTarget:
+    iOS: "18.0"
+targets:
+  CustosUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [LaunchTests.swift, TouchTests.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.bernic.custos.acceptance
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  CustosAcceptance:
+    build:
+      targets:
+        CustosUITests: [test]
+    test:
+      targets: [CustosUITests]

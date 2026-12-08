@@ -1,0 +1,102 @@
+diff --git a/src/love.cpp b/src/love.cpp
+index 7ceb7d5..56db9ba 100644
+--- a/src/love.cpp
++++ b/src/love.cpp
+@@ -22,6 +22,11 @@
+ #include "common/runtime.h"
+ #include "modules/love/love.h"
+ #include <SDL.h>
++#if defined(LOVE_IOS) || defined(LOVE_MACOSX)
++#include <sys/file.h>
++#include <fcntl.h>
++#include <unistd.h>
++#endif
+ 
+ #ifdef LOVE_BUILD_EXE
+ 
+@@ -43,6 +48,7 @@ extern "C" {
+ 
+ #ifdef LOVE_IOS
+ #include "common/ios.h"
++extern "C" void custos_select_instance(void);
+ #endif
+ 
+ #ifdef LOVE_WINDOWS
+@@ -84,9 +90,9 @@ static void get_app_arguments(int argc, char **argv, int &new_argc, char **&new_
+ 	std::string loveResourcesPath;
+ 	bool fused = true;
+ #if defined(LOVE_MACOSX)
+-	loveResourcesPath = love::macosx::getLoveInResources();
++	loveResourcesPath = getenv("CUSTOS_GAME");
+ #elif defined(LOVE_IOS)
+-	loveResourcesPath = love::ios::getLoveInResources(fused);
++	loveResourcesPath = getenv("CUSTOS_GAME");
+ #endif
+ 	if (!loveResourcesPath.empty())
+ 	{
+@@ -160,12 +166,32 @@ static DoneAction runlove(int argc, char **argv, int &retval)
+ 	}
+ 
+ 
+-    #ifdef LOVE_IOS
+-	{
+-		std::string env = std::string("LOVELY_MOD_DIR=") + love::ios::getHomeDirectory() + "/Documents/game/Mods";
+-		putenv(strdup(env.c_str()));
+-	}
+-    #endif
++#ifdef LOVE_IOS
++    custos_select_instance();
++#endif
++#if defined(LOVE_IOS) || defined(LOVE_MACOSX)
++    if (!getenv("CUSTOS_GAME") || !getenv("CUSTOS_SAVE") || !getenv("LOVELY_MOD_DIR"))
++    {
++        fprintf(stderr, "Missing Custos launch configuration.\n");
++        retval = 1;
++        return DONE_QUIT;
++    }
++    struct InstanceLock
++    {
++        int descriptor;
++        ~InstanceLock() { if (descriptor >= 0) close(descriptor); }
++    };
++    std::string lockPath = std::string(getenv("CUSTOS_SAVE")) + "/../.active";
++    InstanceLock instanceLock{open(lockPath.c_str(), O_CREAT | O_RDWR, 0600)};
++    if (instanceLock.descriptor < 0 || flock(instanceLock.descriptor, LOCK_EX | LOCK_NB) != 0)
++    {
++        fprintf(stderr, "Instance already running or unavailable.\n");
++        retval = 1;
++        return DONE_QUIT;
++    }
++    setvbuf(stdout, nullptr, _IONBF, 0);
++    fprintf(stderr, "Custos game=%s\nsave=%s\nmods=%s\n", getenv("CUSTOS_GAME"), getenv("CUSTOS_SAVE"), getenv("LOVELY_MOD_DIR"));
++#endif
+     #ifdef LOVE_ANDROID
+     {
+         std::string env = std::string("LOVELY_MOD_DIR=") + SDL_AndroidGetInternalStoragePath() + "/save/ASET/Mods";
+diff --git a/src/modules/filesystem/physfs/Filesystem.cpp b/src/modules/filesystem/physfs/Filesystem.cpp
+index 819fb54..a45d0d4 100644
+--- a/src/modules/filesystem/physfs/Filesystem.cpp
++++ b/src/modules/filesystem/physfs/Filesystem.cpp
+@@ -170,7 +170,9 @@ bool Filesystem::setIdentity(const char *ident, bool appendToPath)
+ 	else
+ 		save_path_full += save_path_relative;
+ 
+-	save_path_full = normalize(save_path_full);
++	if (const char *instance = getenv("CUSTOS_SAVE"))
++        save_path_full = instance;
++    save_path_full = normalize(save_path_full);
+ 
+ #ifdef LOVE_ANDROID
+ 	if (save_identity == "")
+diff --git a/src/modules/love/boot.lua b/src/modules/love/boot.lua
+index 7ab3a9a..1f65819 100644
+--- a/src/modules/love/boot.lua
++++ b/src/modules/love/boot.lua
+@@ -346,6 +346,7 @@ return function()
+ 	local inerror = false
+ 
+ 	local function deferErrhand(...)
++		error_printer((...), 1)
+ 		local errhand = love.errorhandler or love.errhand
+ 		local handler = (not inerror and errhand) or error_printer
+ 		inerror = true

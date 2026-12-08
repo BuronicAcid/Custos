@@ -2,3 +2,6 @@
 target/
 .DS_Store
 Dist/
+__pycache__/
+*.xcuserstate
+tests/ios/*.xcodeproj/
