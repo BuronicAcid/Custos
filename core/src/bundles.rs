@@ -7,7 +7,6 @@ struct Bundle {
     format: u32,
     kind: String,
     instance: Instance,
-    save_hash: Option<String>,
 }
 
 fn platform(id: &str) -> bool {
@@ -40,14 +39,8 @@ fn append(zip: &mut ZipWriter<&mut fs::File>, dir: &Path, prefix: &str) -> Resul
     Ok(())
 }
 
-pub(super) fn export(
-    root: &Path,
-    mut inst: Instance,
-    dir: &Path,
-    dest: &Path,
-    kind: &str,
-) -> Result<Value> {
-    ensure!(matches!(kind, "pack" | "snapshot"), "unknown bundle kind");
+pub(super) fn export(root: &Path, mut inst: Instance, dest: &Path, kind: &str) -> Result<Value> {
+    ensure!(kind == "pack", "unknown bundle kind");
     let parent = dest
         .parent()
         .context("missing output directory")?
@@ -68,20 +61,11 @@ pub(super) fn export(
             &format!("mods/{id}"),
         )?;
     }
-    let save_hash = if kind == "snapshot" {
-        let save = dir.join("save");
-        zip.add_directory("save/", SimpleFileOptions::default())?;
-        append(&mut zip, &save, "save")?;
-        Some(tree_hash(&save)?)
-    } else {
-        None
-    };
     zip.start_file("custos.json", SimpleFileOptions::default())?;
     zip.write_all(&serde_json::to_vec(&Bundle {
         format: 1,
         kind: kind.into(),
         instance: inst,
-        save_hash,
     })?)?;
     zip.finish()?;
     tmp.as_file().sync_all()?;
@@ -98,7 +82,7 @@ pub(super) fn read(root: &Path, q: &Value, target: Option<&mut Instance>) -> Res
     unpack(path, tmp.path())?;
     let b: Bundle = read_json(&tmp.path().join("custos.json"))?;
     ensure!(
-        b.format == 1 && matches!(b.kind.as_str(), "snapshot" | "pack"),
+        b.format == 1 && b.kind == "pack",
         "unsupported Custos archive"
     );
     ensure!(
@@ -113,11 +97,6 @@ pub(super) fn read(root: &Path, q: &Value, target: Option<&mut Instance>) -> Res
         "请先导入相同版本的游戏文件"
     );
     let mut record = b.instance;
-    record.sync_id = if b.kind == "snapshot" {
-        Some(record.sync_id.unwrap_or_else(|| record.id.clone()))
-    } else {
-        None
-    };
     for (id, s) in &record.mods {
         ensure!(
             valid_mod_id(id) && !platform(id) && id == &s.package.id,
@@ -157,16 +136,5 @@ pub(super) fn read(root: &Path, q: &Value, target: Option<&mut Instance>) -> Res
             );
         }
     }
-    let source = if b.kind == "snapshot" {
-        ensure!(
-            Some(tree_hash(&tmp.path().join("save"))?) == b.save_hash,
-            "save checksum mismatch"
-        );
-        // create() only copies save and modsets. Foreign runtime directories never enter the library.
-        ensure!(!tmp.path().join("modsets").exists(), "unexpected modsets");
-        Some(tmp.path())
-    } else {
-        None
-    };
-    create(root, record, source)
+    create(root, record, None)
 }

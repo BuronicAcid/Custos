@@ -7,6 +7,20 @@ final class LaunchTests: XCTestCase {
         app.launch()
 
     }
+    // Does not start a login or record a live QR challenge.
+    func testSteamLibraryEntry() throws {
+        let tab = app.tabBars.buttons["游戏库"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 15))
+        tab.tap()
+        let login = app.buttons["steamLogin"]
+        let account = app.descendants(matching: .any)["steamAccount"]
+        let present = NSPredicate { _, _ in login.exists || account.exists }
+        let ready = XCTNSPredicateExpectation(predicate: present, object: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 30), .completed)
+        XCTAssertFalse(app.buttons["检索 GitHub 版本"].exists)
+        XCTAssertFalse(app.buttons["steamDownload"].exists && !account.exists)
+    }
+
     func select(_ name: String) {
         let picker = app.buttons["instancePicker"]
         XCTAssertTrue(picker.waitForExistence(timeout: 20), app.debugDescription)
@@ -15,6 +29,46 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(item.waitForExistence(timeout: 3), app.debugDescription)
         item.tap()
     }
+    // Install the --with-menu-quit fixtures before running this regression.
+    func testRelaunchAfterMenuQuit() throws {
+        let picker = app.buttons["instancePicker"]
+        try XCTSkipUnless(picker.waitForExistence(timeout: 5))
+        picker.tap()
+        try XCTSkipUnless(app.buttons["Custos Quit A"].firstMatch.exists, "Requires menu-quit fixtures")
+        app.buttons["Custos Quit A"].firstMatch.tap()
+        for label in ["A", "A", "B"] {
+            select("Custos Quit " + label)
+            let launch = app.buttons["launchGame"]
+            launch.tap()
+            let inGame = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: launch)
+            XCTAssertEqual(XCTWaiter.wait(for: [inGame], timeout: 20), .completed)
+            XCTAssertTrue(launch.waitForExistence(timeout: 90))
+            app.buttons["查看运行日志"].tap()
+            let marker = NSPredicate(format: "label CONTAINS %@", "CUSTOS_RELAUNCH_MENU")
+            XCTAssertTrue(app.staticTexts.matching(marker).firstMatch.waitForExistence(timeout: 8))
+            app.buttons["完成"].tap()
+        }
+    }
+
+    func testLanguageSwitch() throws {
+        let picker = app.buttons["instancePicker"]
+        try XCTSkipUnless(picker.waitForExistence(timeout: 5))
+        picker.tap()
+        let fixture = app.buttons["Custos Language A"].firstMatch
+        try XCTSkipUnless(fixture.exists, "Requires --with-language fixtures")
+        fixture.tap()
+        let launch = app.buttons["launchGame"]
+        launch.tap()
+        let inGame = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: launch)
+        XCTAssertEqual(XCTWaiter.wait(for: [inGame], timeout: 20), .completed)
+        XCTAssertTrue(launch.waitForExistence(timeout: 180))
+        app.buttons["查看运行日志"].tap()
+        for marker in ["1\ten-us", "2\tzh_CN", "3\ten-us"] {
+            let text = NSPredicate(format: "label CONTAINS %@", "CUSTOS_LANGUAGE_MENU\t" + marker)
+            XCTAssertTrue(app.staticTexts.matching(text).firstMatch.waitForExistence(timeout: 10))
+        }
+    }
+
     private func runGame(_ name: String) {
         select(name)
         let launch = app.buttons["launchGame"]
@@ -108,78 +162,10 @@ final class LaunchTests: XCTestCase {
         if open.waitForExistence(timeout: 2) && open.isHittable { open.tap() }
         XCTAssertTrue(app.textFields["实例名称"].waitForExistence(timeout: 12), app.debugDescription)
     }
-    func testCloudRoundTrip() { roundTrip(usingCloud:true) }
-    func testFolderRoundTrip() { roundTrip(usingCloud:false) }
-    private func roundTrip(usingCloud: Bool) {
-        app.tabBars.buttons["同步"].tap()
-        let choose = app.buttons["选择共用文件夹"]
-        if choose.exists {
-            choose.tap()
-            let destination = usingCloud ? "iCloud" : "iPhone"
-            let local = app.cells.matching(NSPredicate(format:"label CONTAINS[c] %@ AND identifier BEGINSWITH 'DOC.sidebar.item'",destination)).firstMatch
-            for _ in 0..<5 {
-                if local.exists && local.isHittable { break }
-                let back = app.navigationBars.buttons.matching(NSPredicate(format:"label IN %@",["浏览","返回","Browse","Back"])).firstMatch
-                if back.exists && back.isHittable { back.tap() } else { app.swipeUp() }
-            }
-            XCTAssertTrue(local.exists,app.debugDescription)
-            local.tap()
-            let folders = ["Custos"]
-            for name in folders {
-                let folder=app.cells.matching(NSPredicate(format:"label BEGINSWITH[c] %@", name+",")).firstMatch
-                if app.navigationBars.buttons.matching(NSPredicate(format:"label BEGINSWITH[c] %@",name+",")).firstMatch.exists { continue }
-                for _ in 0..<14 {
-                    if folder.exists && folder.isHittable { break }
-                    let from=app.coordinate(withNormalizedOffset:CGVector(dx:0.75,dy:0.8))
-                    let to=app.coordinate(withNormalizedOffset:CGVector(dx:0.75,dy:0.4))
-                    from.press(forDuration:0.08,thenDragTo:to)
-                }
-                XCTAssertTrue(folder.exists,app.debugDescription)
-                if name == folders.last { folder.tap() } else { folder.doubleTap() }
-                Thread.sleep(forTimeInterval:0.7)
-            }
-            let open=app.buttons.matching(NSPredicate(format:"label IN %@",["打开","Open","选取","选择","完成"])).firstMatch
-            XCTAssertTrue(open.waitForExistence(timeout:5),app.debugDescription)
-            open.tap()
-        }
-        let snapshot=app.buttons.matching(NSPredicate(format:"label CONTAINS 'Custos 同步验收'")).firstMatch
-        for _ in 0..<8 {
-            if snapshot.exists && snapshot.isHittable { break }
-            app.buttons["刷新快照"].tap()
-            Thread.sleep(forTimeInterval:1)
-        }
-        XCTAssertTrue(snapshot.exists, app.debugDescription)
-        snapshot.tap()
-        XCTAssertTrue(app.buttons["launchGame"].waitForExistence(timeout:30),app.debugDescription)
-        XCTAssertTrue(app.buttons["instancePicker"].label.contains("Custos 同步验收") ||
-                      String(describing:app.buttons["instancePicker"].value).contains("Custos 同步验收"))
-        app.tabBars.buttons["同步"].tap()
-        app.buttons["上传当前快照"].tap()
-        let second=app.buttons.matching(NSPredicate(format:"label CONTAINS 'Custos 同步验收'")).element(boundBy:1)
-        XCTAssertTrue(second.waitForExistence(timeout:30),app.debugDescription)
-        if !usingCloud { app.buttons["断开文件夹"].tap() }
-    }
-    // The fixture has a marker file in its save directory. Verify it on-device after restoring.
-    func testSelectedFolderSnapshot() {
-        select("Custos 验收 0.2")
-        app.tabBars.buttons["同步"].tap()
-        let upload=app.buttons["上传当前快照"]
-        XCTAssertTrue(upload.exists && upload.isEnabled)
-        upload.tap()
-        Thread.sleep(forTimeInterval:2)
-        let snapshot=app.buttons.matching(NSPredicate(format:"label BEGINSWITH '20' AND label CONTAINS 'Custos 验收 0.2'")).firstMatch
-        XCTAssertTrue(snapshot.waitForExistence(timeout:10))
-        snapshot.tap()
-        XCTAssertTrue(app.buttons["launchGame"].waitForExistence(timeout:15),app.debugDescription)
-        app.buttons["launchGame"].tap()
-        Thread.sleep(forTimeInterval:8)
-        app.terminate()
-        app.launch()
-    }
     func testLauncherAndGameOrientation() {
         select("Custos 验收 0.2")
         XCTAssertLessThan(app.frame.width,app.frame.height)
-        for name in ["游戏库","模组","整合包","同步","实例"] {
+        for name in ["游戏库","模组","整合包","实例"] {
             app.tabBars.buttons[name].tap()
         }
         let touch = app.switches.matching(NSPredicate(format:"label CONTAINS %@", "移动拖放操作")).firstMatch
@@ -202,4 +188,60 @@ final class LaunchTests: XCTestCase {
     func testB() { runGame("Custos B") }
     func testResumeA() { runGame("Custos A") }
     func testResumeB() { runGame("Custos B") }
+}
+// Uses the isolated library seeded by tests/catalog_live.py, never the user's account.
+final class ModTests: XCTestCase {
+    let app = XCUIApplication(bundleIdentifier: "com.bernic.custos")
+
+    private func capture(_ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    func testModBrowser() throws {
+        continueAfterFailure = false
+        app.launchArguments = ["-CustosModTests"]
+        app.launch()
+        let debug = app.buttons["modTile-local:DebugPlus"]
+        try XCTSkipUnless(debug.waitForExistence(timeout: 10), "Seed the isolated catalog fixture first")
+        debug.tap()
+        XCTAssertTrue(app.buttons["modDetailToggle"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["modRemove"].exists)
+        capture("local-details")
+        app.buttons["完成"].tap()
+        app.segmentedControls.buttons["在线目录"].tap()
+        let next = app.buttons["nextPage"]
+        let previous = app.buttons["previousPage"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        XCTAssertFalse(previous.isEnabled)
+        capture("catalog")
+        app.swipeUp()
+        app.swipeUp()
+        next.tap()
+        XCTAssertTrue(previous.isEnabled)
+        XCTAssertTrue(app.textFields["modSearch"].isHittable)
+        capture("second-page")
+        previous.tap()
+        XCTAssertFalse(previous.isEnabled)
+        let search = app.textFields["modSearch"]
+        search.tap()
+        search.typeText("Fickle\n")
+        let result = app.buttons["modTile-bmi:1RedOne@FickleFox"]
+        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        XCTAssertFalse(next.exists)
+        result.tap()
+        XCTAssertTrue(app.buttons["modInstall"].waitForExistence(timeout: 5))
+        capture("catalog-details")
+        app.buttons["完成"].tap()
+        app.buttons["清空搜索"].tap()
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        app.buttons["modSources"].tap()
+        let store = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Thunderstore'")).firstMatch
+        XCTAssertTrue(store.waitForExistence(timeout: 5))
+        store.tap()
+        XCTAssertTrue(app.buttons["modSources"].label.contains("Thunderstore"))
+        capture("thunderstore")
+    }
 }

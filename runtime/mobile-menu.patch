@@ -1,0 +1,17 @@
+--- a/src/modules/love/boot.lua
++++ b/src/modules/love/boot.lua
+@@ -321,6 +321,14 @@
+ 		love.filesystem.setIdentity(c.identity or love.filesystem.getIdentity(), c.appendidentity)
+ 		if love.filesystem.getInfo("main.lua") then
+ 			require("main")
++			local show_exit = os.getenv("CUSTOS_SHOW_EXIT")
++			local menu = create_UIBox_main_menu_buttons
++			if love.system.getOS() == "iOS" and show_exit and type(menu) == "function" then
++				function create_UIBox_main_menu_buttons(...)
++					G.F_QUIT_BUTTON = show_exit == "1"
++					return menu(...)
++				end
++			end
+ 		end
+ 	end
+ 

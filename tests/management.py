@@ -1,4 +1,4 @@
-"""Exercise pack sharing and snapshot restoration using two separate libraries."""
+"""Exercise pack sharing using two separate libraries."""
 import json
 from pathlib import Path
 import subprocess
@@ -35,28 +35,21 @@ with tempfile.TemporaryDirectory() as temp:
     path.mkdir()
     (path/'save.jkr').write_bytes(b'fixture progress')
     call(mac,'toggle',instance=first,mod='Fixture',enabled=False)
-    for kind in ('pack','snapshot'):
-        dest = root/kind
-        call(mac,'export_bundle',instance=first,kind=kind,path=str(dest))
-        imported=call(phone,'import_bundle',path=str(dest),presets=[platform_ios])
-        assert imported['mods']['CustosPlatform']['package']['version']=='iOS'
-        assert not imported['mods']['Fixture']['enabled']
-        state=Path(call(phone,'launch',instance=imported['id'])['save'])/'1/save.jkr'
-        assert state.exists()==(kind=='snapshot')
-        assert (imported['sync_id']==first)==(kind=='snapshot')
-        if state.exists(): assert state.read_bytes()==b'fixture progress'
-        if kind=='pack':
-            result=call(phone,'apply_pack',instance=local,path=str(dest))
-            assert result['id']==local and 'Fixture' in result['mods']
-        with zipfile.ZipFile(dest) as z:
-            assert not any(n.endswith('.love') or '/CustosPlatform/' in n for n in z.namelist())
-            if kind=='snapshot':
-                with zipfile.ZipFile(root/'corrupt','w') as bad:
-                    for n in z.namelist(): bad.writestr(n,b'changed' if n=='save/1/save.jkr' else z.read(n))
-                assert subprocess.run([binary,phone,json.dumps(dict(op='import_bundle',path=str(root/'corrupt')))],capture_output=True).returncode
+    kind = 'pack'
+    dest = root/kind
+    call(mac,'export_bundle',instance=first,kind=kind,path=str(dest))
+    imported=call(phone,'import_bundle',path=str(dest),presets=[platform_ios])
+    assert imported['mods']['CustosPlatform']['package']['version']=='iOS'
+    assert not imported['mods']['Fixture']['enabled']
+    state=Path(call(phone,'launch',instance=imported['id'])['save'])/'1/save.jkr'
+    assert not state.exists()
+    result=call(phone,'apply_pack',instance=local,path=str(dest))
+    assert result['id']==local and 'Fixture' in result['mods']
+    with zipfile.ZipFile(dest) as z:
+        assert not any(n.endswith('.love') or '/CustosPlatform/' in n for n in z.namelist())
     assert call(phone,'rename',instance=local,name='C')['name']=='C'
     assert 'Fixture' not in call(phone,'remove_mod',instance=local,mod='Fixture')['mods']
     call(phone,'delete',instance=local)
     assert isinstance(call(phone,'clean_cache'),int)
     assert local not in [i['id'] for i in call(phone,'list')['instances']]
-    print('PASS pack / snapshot transfer, platform presets, save integrity, rename, remove, delete')
+    print('PASS pack transfer, platform presets, save integrity, rename, remove, delete')

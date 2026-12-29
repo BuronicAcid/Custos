@@ -12,6 +12,9 @@ parser.add_argument("game",type=Path)
 parser.add_argument("presets",type=Path)
 parser.add_argument("--binary",type=Path,default=Path("target/debug/custos-core"))
 parser.add_argument("--with-fault", action="store_true", help="Install a failing mod in B for the recovery test")
+probe = parser.add_mutually_exclusive_group()
+probe.add_argument("--with-language", action="store_true", help="Exercise the language menu in both directions")
+probe.add_argument("--with-menu-quit", action="store_true", help="Quit from the menu after queuing a test save")
 args=parser.parse_args()
 if args.library.exists():
     parser.error("choose a new test library")
@@ -24,8 +27,14 @@ with tempfile.TemporaryDirectory() as temp:
         marker=Path(temp)/ident
         marker.mkdir()
         (marker/"marker.json").write_text(json.dumps(dict(id=ident,name="Marker "+label,main_file="main.lua",author=["Custos"],description="Acceptance fixture",prefix="ct"+label.lower(),version="1.0.0")))
-        shutil.copy(Path(__file__).with_name("probe.lua"),marker/"main.lua")
-        record=call("create",name="Custos "+label,game=game["id"],presets=[str(p) for p in args.presets.iterdir() if p.is_dir()]+[str(marker)])
+        script, prefix = "probe.lua", "Custos "
+        if args.with_menu_quit:
+            script, prefix = "relaunch.lua", "Custos Quit "
+        elif args.with_language:
+            script, prefix = "language.lua", "Custos Language "
+        shutil.copy(Path(__file__).with_name(script),marker/"main.lua")
+        name = prefix + label
+        record=call("create",name=name,game=game["id"],presets=[str(p) for p in args.presets.iterdir() if p.is_dir()]+[str(marker)])
         if args.with_fault and label == "B":
             broken = Path(temp) / "CustosFault"
             broken.mkdir()

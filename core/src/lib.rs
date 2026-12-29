@@ -1,5 +1,7 @@
 mod bundles;
+mod catalog;
 mod library;
+mod steam;
 use anyhow::{bail, ensure, Context, Result};
 use fs2::FileExt;
 use library::*;
@@ -35,8 +37,6 @@ fn default_haptics() -> bool {
 struct Instance {
     id: String,
     name: String,
-    #[serde(default)]
-    sync_id: Option<String>,
     game: String,
     #[serde(default = "default_haptics")]
     haptics: bool,
@@ -173,6 +173,24 @@ fn install(root: &Path, input: &Path) -> Result<Package> {
     })
 }
 
+fn prepare_all_in_jest(mods: &Path) -> Result<()> {
+    // Only replace the known 0.7.2a shader in the writable runtime copy.
+    let path = mods.join("allinjest/assets/shaders/spritesheet_shaders/misprint_spritesheet.fs");
+    if !path.is_file() {
+        return Ok(());
+    }
+    let original = fs::read(&path)?;
+    if format!("{:x}", Sha256::digest(original))
+        == "9d17fe69282f2c076cdf172d7f091b8d0ddecff4b5bfeae56749ec3724d58393"
+    {
+        use std::io::Write;
+        let mut replacement = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
+        replacement.write_all(include_bytes!("misprint.fs"))?;
+        replacement.persist(path)?;
+    }
+    Ok(())
+}
+
 fn active_set(inst: &Instance) -> Result<String> {
     let enabled: Vec<_> = inst.mods.values().filter(|s| s.enabled).collect();
     Ok(format!(
@@ -193,9 +211,6 @@ fn create(root: &Path, mut record: Instance, source: Option<&Path>) -> Result<Va
         .prefix(".instance-")
         .tempdir_in(&parent)?;
     record.id = Uuid::new_v4().to_string();
-    if record.sync_id.is_none() {
-        record.sync_id = Some(record.id.clone());
-    }
     let save = stage.path().join("save");
     if let Some(source) = source {
         copy_tree(&source.join("save"), &save)?;
@@ -212,18 +227,29 @@ fn create(root: &Path, mut record: Instance, source: Option<&Path>) -> Result<Va
     Ok(json!(record))
 }
 
-pub fn request(root: &Path, q: &Value) -> Result<Value> {
-    for d in ["instances", "games", "packages"] {
-        fs::create_dir_all(root.join(d))?;
-    }
-    let root = root.canonicalize()?;
+fn library_lock(root: &Path) -> Result<fs::File> {
     let lock = fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
         .open(root.join(".lock"))?;
     lock.lock_exclusive()?;
+    Ok(lock)
+}
+
+pub fn request(root: &Path, q: &Value) -> Result<Value> {
     let op = field(q, "op")?;
+    if op.starts_with("steam_") {
+        return steam::request(root, op, q);
+    }
+    for d in ["instances", "games", "packages"] {
+        fs::create_dir_all(root.join(d))?;
+    }
+    let root = root.canonicalize()?;
+    if op.starts_with("catalog_") {
+        return catalog::request(&root, op, q);
+    }
+    let _lock = library_lock(&root)?;
     match op {
         "list" => {
             return Ok(
@@ -313,7 +339,6 @@ pub fn request(root: &Path, q: &Value) -> Result<Value> {
                 &root,
                 Instance {
                     id: String::new(),
-                    sync_id: None,
                     name: field(q, "name")?.into(),
                     game,
                     haptics: true,
@@ -343,13 +368,7 @@ pub fn request(root: &Path, q: &Value) -> Result<Value> {
     };
     match op {
         "export_bundle" => {
-            return bundles::export(
-                &root,
-                inst,
-                &dir,
-                Path::new(field(q, "path")?),
-                field(q, "kind")?,
-            )
+            return bundles::export(&root, inst, Path::new(field(q, "path")?), field(q, "kind")?)
         }
         "apply_pack" => {
             bundles::read(&root, q, Some(&mut inst))?;
@@ -373,7 +392,6 @@ pub fn request(root: &Path, q: &Value) -> Result<Value> {
             return Ok(json!(true));
         }
         "clone" => {
-            inst.sync_id = None;
             inst.name = field(q, "name")?.into();
             return create(&root, inst, Some(&dir));
         }
@@ -462,6 +480,13 @@ pub fn request(root: &Path, q: &Value) -> Result<Value> {
                     )?;
                 }
                 fs::rename(new_set.path(), &mods)?;
+            }
+            if inst
+                .mods
+                .get("allinjest")
+                .is_some_and(|entry| entry.enabled)
+            {
+                prepare_all_in_jest(&mods)?;
             }
             let result = json!({"game":root.join("games").join(&inst.game).join("game.love"),"save":dir.join("save"),"mods":mods,"log":run.join("runtime.log"),"version":game.version,"instance":inst});
             atomic_json(&stage.path().join("launch.json"), &result)?;

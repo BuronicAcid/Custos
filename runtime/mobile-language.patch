@@ -1,0 +1,65 @@
+--- a/src/love.cpp
++++ b/src/love.cpp
+@@ -150,5 +150,12 @@
+ 	DONE_QUIT,
+ 	DONE_RESTART,
++#ifdef LOVE_IOS
++	DONE_RELOAD_LANGUAGE,
++#endif
+ };
++
++#ifdef LOVE_IOS
++static DoneAction runGame(int argc, char **argv, int &retval);
++#endif
+ 
+ static DoneAction runlove(int argc, char **argv, int &retval)
+@@ -199,4 +206,16 @@
+     }
+     #endif
++#ifdef LOVE_IOS
++	// Retain the instance lock and launch configuration across a language change.
++	DoneAction done;
++	do
++		done = runGame(argc, argv, retval);
++	while (done == DONE_RELOAD_LANGUAGE);
++	return done;
++}
++
++static DoneAction runGame(int argc, char **argv, int &retval)
++{
++#endif
+     // Create the virtual machine.
+ 	lua_State *L = luaL_newstate();
+@@ -284,4 +303,8 @@
+ 	if (lua_type(L, -1) == LUA_TSTRING && strcmp(lua_tostring(L, -1), "restart") == 0)
+ 		done = DONE_RESTART;
++#ifdef LOVE_IOS
++	if (lua_type(L, -1) == LUA_TSTRING && strcmp(lua_tostring(L, -1), "custos-reload-language") == 0)
++		done = DONE_RELOAD_LANGUAGE;
++#endif
+ 	if (lua_isnumber(L, -1))
+ 		retval = (int) lua_tonumber(L, -1);
+--- a/src/modules/love/boot.lua
++++ b/src/modules/love/boot.lua
+@@ -423,4 +423,21 @@
+ 		result, main = xpcall(love.run, deferErrhand)
+ 		if result then
++			if love.system and love.system.getOS() == "iOS" and G and G.FUNCS and G.FUNCS.change_lang then
++				local changeLanguage = G.FUNCS.change_lang
++				function G.FUNCS.change_lang(e)
++					local lang = e.config.ref_table
++					if not lang or lang == G.LANG then return changeLanguage(e) end
++					-- Rebuild localized content in a fresh game state. Reinjecting all
++					-- atlases in the live state can exceed the device memory limit.
++					G.SETTINGS.language = lang.loc_key or lang.key
++					if SMODS then G.SETTINGS.real_language = lang.key end
++					G.SAVE_MANAGER.channel:push({
++						type = 'save_settings', save_settings = G.SETTINGS,
++						profile_num = G.SETTINGS.profile, save_profile = G.PROFILES[G.SETTINGS.profile]
++					})
++					print("[Custos] Reloading language: " .. lang.key)
++					love.event.quit("custos-reload-language")
++				end
++			end
+ 			func = main
+ 		end

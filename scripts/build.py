@@ -12,7 +12,7 @@ import tarfile
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
-build = root / ".build"
+build = Path(os.environ.get("CUSTOS_BUILD_DIR", root / ".build")).resolve()
 build.mkdir(exist_ok=True)
 os.environ["PATH"] += os.pathsep + str(Path.home() / ".cargo/bin")
 os.chdir(root)
@@ -35,16 +35,20 @@ def checkout(name, repo, commit):
 args = argparse.ArgumentParser()
 args.add_argument("platform", choices=["mac", "ios", "sim"])
 args.add_argument("--team", help="Sign the device app with this development team")
+args.add_argument("--dist", type=Path, default=root/"Dist", help="Directory for packaged releases")
 opt = args.parse_args()
 sdk = {"mac":"macosx","ios":"iphoneos","sim":"iphonesimulator"}[opt.platform]
 triple = {"mac":"aarch64-apple-darwin","ios":"aarch64-apple-ios","sim":"aarch64-apple-ios-sim"}[opt.platform]
 love = checkout("love","https://github.com/WilsontheWolf/lmm-love","01af71f2f4c33dd08533296d7a66dce0ab520b52")
 deps = checkout("deps","https://github.com/WilsontheWolf/lmm-love-apple-dependencies","7ed89c5757b5c4d3e9c143cf910df01d92e59384")
-patch = root / "runtime/love.patch"
-if subprocess.run(["git","-C",love,"apply","--reverse","--check",patch],capture_output=True).returncode:
-    run("git","-C",love,"apply",patch)
+for patch in (root / "runtime/love.patch", root / "runtime/mobile-menu.patch", root / "runtime/mobile-workers.patch", root / "runtime/mobile-language.patch", root / "runtime/steam-lifecycle.patch"):
+    if subprocess.run(["git","-C",love,"apply","--reverse","--check",patch],capture_output=True).returncode:
+        run("git","-C",love,"apply",patch)
 xcode = love/"platform/xcode"
-platform_links = [("ios/libraries",deps / "iOS/libraries")]
+platform_links = []
+if opt.platform != "mac":
+    from mobile_lovely import prepare
+    platform_links.append(("ios/libraries", prepare(root, checkout, deps, sdk, triple)))
 if opt.platform=="mac":
     mac_deps=checkout("mac-deps","https://github.com/love2d/love-apple-dependencies","5077db3cd05bc8323334e91d14e5847f7aa090a2")
     platform_links.append(("macosx/Frameworks",mac_deps/"macOS/Frameworks"))
@@ -79,6 +83,9 @@ if project.read_bytes()!=encoded:
     temporary.replace(project)
 derived = build / ("xcode-"+sdk)
 destination = {"mac":"generic/platform=macOS","ios":"generic/platform=iOS","sim":"generic/platform=iOS Simulator"}[opt.platform]
+# Xcode embeds the simulator keychain group in the executable at link time.
+# A standalone ad-hoc codesign after packaging cannot create this section.
+signing = ["CODE_SIGNING_ALLOWED=YES", "CODE_SIGN_IDENTITY=-"] if opt.platform=="sim" else ["CODE_SIGNING_ALLOWED=NO"]
 info_path=xcode/"ios/love-ios.plist"
 info=plistlib.loads(info_path.read_bytes())
 info["UIApplicationSceneManifest"]={
@@ -93,7 +100,7 @@ info["UISupportedInterfaceOrientations~ipad"]=orientations
 if plistlib.loads(info_path.read_bytes())!=info: info_path.write_bytes(plistlib.dumps(info))
 run("xcodebuild","-project",project.parent,"-scheme","love-macosx" if opt.platform=="mac" else "love-ios",
     "-configuration","Release","-derivedDataPath",derived,"-destination",destination,
-    f"CUSTOS_LIB={lib}","ARCHS=arm64","ONLY_ACTIVE_ARCH=YES","CODE_SIGNING_ALLOWED=NO","IPHONEOS_DEPLOYMENT_TARGET=18.0",
+    f"CUSTOS_LIB={lib}","ARCHS=arm64","ONLY_ACTIVE_ARCH=YES",*signing,"IPHONEOS_DEPLOYMENT_TARGET=18.0",
     "MACOSX_DEPLOYMENT_TARGET=14.0","ENABLE_USER_SCRIPT_SANDBOXING=NO","COPY_PHASE_STRIP=NO")
 products = derived/"Build/Products"
 out = build/"products"/sdk/"Custos.app"
@@ -128,6 +135,7 @@ if opt.platform!="mac":
     preset("SilkTouch","https://github.com/HuyTheKiller/SilkTouch","a8fbd9c9c9abe16e4aea0f83e04f0d837ff4a333")
 shutil.copytree(root/"runtime"/("Desktop" if opt.platform=="mac" else "Mobile"),presets/"CustosPlatform")
 resource_dir = presets.parent
+shutil.copytree(root/"Notices", resource_dir/"Notices")
 plist_path = (out/"Contents" if opt.platform=="mac" else out)/"Info.plist"
 with tempfile.TemporaryDirectory(prefix="custos-icons-") as tmp:
     icons=Path(tmp)/"icons"
@@ -139,8 +147,7 @@ with tempfile.TemporaryDirectory(prefix="custos-icons-") as tmp:
     shutil.copytree(icons,resource_dir,dirs_exist_ok=True)
     info=plistlib.loads(plist_path.read_bytes())
     info.update(plistlib.loads(partial.read_bytes()))
-    info.update(CFBundleShortVersionString="0.2",CFBundleVersion="2",
-                CustosGameIndex="https://raw.githubusercontent.com/BuronicAcid/Custos/main/GameLibrary/index.json")
+    info.update(CFBundleShortVersionString="0.5.0", CFBundleVersion="7")
     plist_path.write_bytes(plistlib.dumps(info))
 product=out
 staging=tempfile.TemporaryDirectory(prefix="custos-sign-")
@@ -167,8 +174,8 @@ if opt.platform=="ios":
     run("/usr/bin/zip","-qr",ipa,"Payload",cwd=Path(staging.name))
     print(ipa)
 run("ditto","--norsrc","--noextattr",out,product)
-dist=root/"Dist"
-dist.mkdir(exist_ok=True)
+dist=opt.dist.resolve()
+dist.mkdir(parents=True,exist_ok=True)
 if opt.platform=="mac":
     archive=dist/"Custos-macOS-arm64.zip"
     run("ditto","-c","-k","--norsrc","--keepParent",out,archive)

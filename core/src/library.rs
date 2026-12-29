@@ -108,6 +108,7 @@ pub fn import_game(root: &Path, input: &Path) -> Result<Game> {
         hash.update(&buffer[..n]);
     }
     output.sync_all()?;
+    drop(output);
     let game = Game {
         id: format!("{:x}", hash.finalize()),
         version,

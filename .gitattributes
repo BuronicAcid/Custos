@@ -1,0 +1,6 @@
+*.patch text eol=lf -whitespace
+*.rs text eol=lf
+*.lua text eol=lf
+*.toml text eol=lf
+*.kt text eol=lf
+*.swift text eol=lf

@@ -1,0 +1,72 @@
+--- a/src/modules/love/boot.lua
++++ b/src/modules/love/boot.lua
+@@ -122,4 +122,48 @@
+ 		nogame()
+ 	end
++end
++
++-- Balatro's persistent managers block on their input channels even after quit.
++-- Keep the stop request behind pending work, especially writes to the save slot.
++local workers = {}
++local function trackGameWorkers()
++	local channels = {
++		["engine/save_manager.lua"] = "save_request",
++		["engine/sound_manager.lua"] = "sound_request",
++		["engine/http_manager.lua"] = "http_request",
++	}
++	local newThread = love.thread.newThread
++	function love.thread.newThread(path, ...)
++		local input = channels[path]
++		if not input then return newThread(path, ...) end
++		local bootstrap = string.format([[
++			local channel = love.thread.getChannel(%q)
++			local methods = getmetatable(channel).__index
++			local demand = methods.demand
++			local finished = {}
++			function methods:demand(...)
++				local value = demand(self, ...)
++				if self == channel and value == "Custos:finish-game-worker" then
++					error(finished, 0)
++				end
++				return value
++			end
++			local run = assert(love.filesystem.load(%q))
++			local ok, err = pcall(run, ...)
++			if not ok and err ~= finished then error(err, 0) end
++		]], input, path)
++		local thread = newThread(bootstrap)
++		table.insert(workers, {thread = thread, input = love.thread.getChannel(input)})
++		return thread
++	end
++end
++
++local function finishGameWorkers()
++	for _, worker in ipairs(workers) do
++		if worker.thread:isRunning() then
++			worker.input:push("Custos:finish-game-worker")
++		end
++	end
++	for _, worker in ipairs(workers) do worker.thread:wait() end
+ end
+ 
+@@ -317,4 +361,6 @@
+ 	end
+ 
++	if love.thread and love.system.getOS() == "iOS" then trackGameWorkers() end
++
+ 	if love.filesystem then
+ 		love.filesystem._setAndroidSaveExternal(c.externalstorage)
+@@ -385,8 +431,12 @@
+ 	while func do
+ 		local _, retval = xpcall(func, deferErrhand)
+-		if retval then return retval end
++		if retval then
++			finishGameWorkers()
++			return retval
++		end
+ 		coroutine.yield()
+ 	end
+ 
++	finishGameWorkers()
+ 	return 1
+ end

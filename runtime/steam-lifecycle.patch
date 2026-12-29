@@ -1,0 +1,78 @@
+--- a/src/love.cpp
++++ b/src/love.cpp
+@@ -145,6 +145,28 @@ static int love_preload(lua_State *L, lua_CFunction f, const char *name)
+ 	return 0;
+ }
+ 
++#ifdef LOVE_IOS
++extern "C" void custos_game_playing(int active);
++#elif defined(LOVE_MACOSX)
++static void custos_game_playing(int active)
++{
++	// The launcher reserves the GUI child's stdin for a one-way status
++	// pipe. stdout and stderr keep writing straight to the instance log.
++	if (!getenv("CUSTOS_GAME_EVENTS") || fcntl(STDIN_FILENO, F_SETNOSIGPIPE, 1) < 0)
++		return;
++	const char status = active ? '1' : '0';
++	(void) write(STDIN_FILENO, &status, 1);
++}
++#endif
++
++#if defined(LOVE_IOS) || defined(LOVE_MACOSX)
++static int gamePlaying(lua_State *L)
++{
++	custos_game_playing(lua_toboolean(L, 1));
++	return 0;
++}
++#endif
++
+ enum DoneAction
+ {
+ 	DONE_QUIT,
+@@ -273,6 +295,10 @@ static DoneAction runGame(int argc, char **argv, int &retval)
+ 	{
+ 		lua_pushboolean(L, 1);
+ 		lua_setfield(L, -2, "_exe");
++#if defined(LOVE_IOS) || defined(LOVE_MACOSX)
++		lua_pushcfunction(L, gamePlaying);
++		lua_setfield(L, -2, "_custosGamePlaying");
++#endif
+ 	}
+ 
+ 	// Pop the love table returned by require "love".
+@@ -340,6 +366,8 @@ int main(int argc, char **argv)
+ 		done = runlove(argc, argv, retval);
+ 
+ #ifdef LOVE_IOS
++		// runlove keeps the same session through language reloads.
++		custos_game_playing(0);
+ 		// on iOS we should never programmatically exit the app, so we'll just
+ 		// "restart" when that is attempted. Games which use threads might cause
+ 		// some issues if the threads aren't cleaned up properly...
+--- a/src/modules/love/boot.lua
++++ b/src/modules/love/boot.lua
+@@ -24,6 +24,8 @@ freely, subject to the following restrictions:
+ 
+ -- Make sure love exists.
+ local love = require("love")
++local gamePlaying = love._custosGamePlaying
++love._custosGamePlaying = nil
+ 
+ -- Essential code boot/init.
+ require("love.arg")
+@@ -404,6 +406,7 @@ return function()
+ 		local errhand = love.errorhandler or love.errhand
+ 		local handler = (not inerror and errhand) or error_printer
+ 		inerror = true
++		if gamePlaying then gamePlaying(false) end
+ 		func = handler(...)
+ 	end
+ 
+@@ -441,6 +444,7 @@ return function()
+ 			end
+ 			func = main
+ 		end
++		if gamePlaying and result and main then gamePlaying(true) end
+ 	end
+ 
+ 	func = earlyinit

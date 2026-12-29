@@ -26,9 +26,16 @@ struct Launch: Codable {
 }
 private struct Failure: Decodable { let error: String }
 enum Library {
+    static var catalogTest: Bool {
+        #if targetEnvironment(simulator)
+        ProcessInfo.processInfo.arguments.contains("-CustosModTests")
+        #else
+        false
+        #endif
+    }
     static var root: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Custos")
+            .appendingPathComponent(catalogTest ? "Custos-ModTests" : "Custos")
     }
     static func request<T: Decodable>(_ command: [String: Any], as: T.Type) throws -> T {
         let body = try JSONSerialization.data(withJSONObject: command)

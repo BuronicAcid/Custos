@@ -2,6 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct Launcher: View {
+    @AppStorage("CustosShowExit") private var showExit = true
     let start: (Launch) throws -> Void
     @State private var catalog = Catalog()
     @State private var instanceID = ""
@@ -17,7 +18,7 @@ struct Launcher: View {
     private var instance: Instance? { catalog.instances.first { $0.id == instanceID } }
 
     enum Page: String, CaseIterable, Identifiable {
-        case instances = "实例", games = "游戏库", mods = "模组", packs = "整合包", cloud = "同步"
+        case instances = "实例", games = "游戏库", mods = "模组", packs = "整合包"
         var id: Self { self }
         var icon: String {
             switch self {
@@ -25,26 +26,18 @@ struct Launcher: View {
             case .games: return "books.vertical"
             case .mods: return "puzzlepiece.extension"
             case .packs: return "shippingbox"
-            case .cloud: return "icloud"
             }
         }
     }
-    @State private var page: Page = .instances
-    @State private var listings: [ModListing] = []
-    @State private var versions: [GameListing] = []
-    @State private var query = ""
-    @State private var gameQuery = ""
+    @State private var page: Page = Library.catalogTest ? .mods : (SteamStore.openLogin ? .games : .instances)
+    @State private var modBrowser = ModBrowser()
     @State private var packs: [URL] = []
-    @State private var snapshots: [Exchange.Snapshot] = []
-    @State private var folderName = ""
     @State private var packName = ""
     @State private var rename = ""
     @State private var showConfirmation = false
     @State private var actionTitle = ""
     @State private var confirmedAction: (() -> Void)?
     @State private var cacheStatus = ""
-    @State private var browsing = false
-    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         Group {
@@ -68,9 +61,17 @@ struct Launcher: View {
         .confirmationDialog(actionTitle,isPresented:$showConfirmation,titleVisibility:.visible) {
             Button("确认",role:.destructive) { let action=confirmedAction; confirmedAction=nil; action?() }
         }
-        .onChange(of: page) { _, current in if current == .cloud { refreshCloud() } }
-        .onChange(of: phase) { _, state in if state == .active && page == .cloud { refreshCloud() } }
-            .task { do { try reload() } catch { self.error = error.localizedDescription } }
+            .task {
+                if !Library.catalogTest { SteamStore.shared.start() }
+                do { try reload() } catch { self.error = error.localizedDescription }
+            }
+            .onChange(of: SteamStore.shared.state.game) { _, id in
+                guard let id else { return }
+                do {
+                    try reload()
+                    if catalog.games.contains(where: { $0.id == id }) { gameID = id }
+                } catch { self.error = error.localizedDescription }
+            }
             .alert("操作失败", isPresented: Binding(get: { !error.isEmpty }, set: { if !$0 { error = "" } })) { Button("好") {} } message: { Text(error) }
             .sheet(isPresented: $showLog) {
                 VStack(alignment: .leading) {
@@ -86,13 +87,6 @@ struct Launcher: View {
                     let access = url.startAccessingSecurityScopedResource()
                     defer { if access { url.stopAccessingSecurityScopedResource() } }
                     switch op {
-                    case "sync_folder":
-                        try Exchange.remember(url)
-                        let result=try Exchange.withFolder { ($0.lastPathComponent, try Exchange.snapshots(in:$0)) }
-                        return { folderName=result.0; snapshots=result.1 }
-                    case "import_bundle":
-                        let result = try Exchange.restore(url)
-                        return { instanceID=result.id; page = .instances }
                     case "store_pack":
                         let dir = Exchange.packs
                         try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
@@ -116,6 +110,7 @@ struct Launcher: View {
         try FileManager.default.createDirectory(at:Exchange.packs,withIntermediateDirectories:true)
         packs = try Exchange.list(Exchange.packs,ext:"custospack")
         catalog = try Library.request(["op":"list"], as: Catalog.self)
+        modBrowser.revision += 1
         if !catalog.games.contains(where: { $0.id == gameID }) { gameID = catalog.games.first?.id ?? "" }
         if !catalog.instances.contains(where: { $0.id == instanceID }) { instanceID = catalog.instances.first?.id ?? "" }
     }
@@ -170,16 +165,20 @@ private extension Launcher {
         }
     }
 
-    func content(_ item: Page) -> some View {
-        Form {
-            switch item {
-            case .instances: instancesPage
-            case .games: gamesPage
-            case .mods: modsPage
-            case .packs: packsPage
-            case .cloud: cloudPage
-            }
-        }.formStyle(.grouped).navigationTitle(item.rawValue)
+    @ViewBuilder func content(_ item: Page) -> some View {
+        if item == .mods {
+            ModManager(browser: modBrowser, instances: catalog.instances, instanceID: $instanceID,
+                       importFile: { select("install", folder: $0) }, updated: reload)
+        } else {
+            Form {
+                switch item {
+                case .instances: instancesPage
+                case .games: gamesPage
+                case .packs: packsPage
+                case .mods: EmptyView()
+                }
+            }.formStyle(.grouped).navigationTitle(item.rawValue)
+        }
     }
 
     @ViewBuilder var instancesPage: some View {
@@ -193,6 +192,7 @@ private extension Launcher {
             }
             #if os(iOS)
             Section("操作与触感") {
+                Toggle("显示游戏退出按钮", isOn:$showExit)
                 Toggle("移动拖放操作",isOn:Binding(get:{instance.mods["SilkTouch"]?.enabled == true},set:{ enabled in
                     if instance.mods["SilkTouch"] == nil && enabled {
                         mutate(["op":"install","instance":instance.id,"path":Library.presets.appendingPathComponent("SilkTouch").path])
@@ -215,6 +215,7 @@ private extension Launcher {
         } else { Button("前往游戏库创建实例") { page = .games } }
     }
     @ViewBuilder var gamesPage: some View {
+        SteamSection(games: catalog.games)
         Section("本机游戏") {
             Button("导入 Steam 游戏文件") { select("import_game") }
             if !catalog.games.isEmpty {
@@ -234,67 +235,14 @@ private extension Launcher {
             }
             if !cacheStatus.isEmpty { Text(cacheStatus).font(.caption) }
         }
-        Section("在线游戏库") {
-            Button("检索 GitHub 版本") { network { versions = try await Transfers.games() } }
-            if !versions.isEmpty { TextField("搜索名称或版本",text:$gameQuery) }
-            ForEach(versions.filter { gameQuery.isEmpty || ($0.name+$0.version).localizedCaseInsensitiveContains(gameQuery) }) { entry in
-                Button("下载 \(entry.name) · \(entry.version)") { network {
-                    let game = try await Transfers.importGame(entry)
-                    gameID=game.id; try reload()
-                } }.disabled(catalog.games.contains(where:{$0.id == entry.id}))
-            }
-        }
     }
-    @ViewBuilder var modsPage: some View {
-        Section { selector
-            Picker("浏览范围",selection:$browsing) { Text("已安装").tag(false); Text("在线浏览").tag(true) }.pickerStyle(.segmented)
-        }
-        if browsing {
-            Section("Balatro Mod Index") {
-                Button(listings.isEmpty ? "载入 Mod 目录" : "刷新目录（\(listings.count)）") { network { listings=try await Transfers.mods() } }
-                TextField("搜索 Mod 或作者",text:$query)
-                ForEach(listings.filter { query.isEmpty || ($0.name+($0.owner ?? "")+$0.pathname).localizedCaseInsensitiveContains(query) }) { entry in
-                    VStack(alignment:.leading) {
-                        Text(entry.name).font(.headline)
-                        Text([entry.owner,entry.version].compactMap{$0}.joined(separator:" · ")).font(.caption)
-                        if let summary=entry.description { Text(summary).lineLimit(2).font(.caption) }
-                        if let instance, let link=entry.download_url.flatMap(URL.init(string:)), link.scheme=="https" {
-                            Button("安装到「\(instance.name)」") { network {
-                                let archive=try await Transfers.download(link)
-                                defer { try? FileManager.default.removeItem(at:archive) }
-                                _ = try await Task.detached { try Library.request(["op":"install","instance":instance.id,"path":archive.path],as:Instance.self) }.value
-                                browsing=false; try reload()
-                            } }
-                        }
-                    }
-                }
-            }
-        } else if let instance {
-            Section {
-                Button("导入 ZIP") { select("install") }; Button("导入文件夹") { select("install",folder:true) }
-            }
-            ForEach(instance.mods.values.sorted{$0.package.id<$1.package.id},id:\.package.id) { item in
-                Section {
-                    Toggle(isOn:Binding(get:{item.enabled},set:{mutate(["op":"toggle","instance":instance.id,"mod":item.package.id,"enabled":$0])})) {
-                        Text(item.package.name); Text("\(item.package.version) · \(item.package.digest.prefix(8))").font(.caption)
-                    }
-                    Button("移除此 Mod",role:.destructive) {
-                        confirm("从「\(instance.name)」移除 \(item.package.name)？") {
-                            mutate(["op":"remove_mod","instance":instance.id,"mod":item.package.id])
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     @ViewBuilder var packsPage: some View {
         Section {
             selector
             TextField("整合包名称",text:$packName)
             if let instance { Button("保存当前 Mod 组合") {
                 let title=packName.isEmpty ? instance.name : packName
-                perform { try Exchange.export(instance,kind:"pack",to:Exchange.packs,name:title); return {} }
+                perform { try Exchange.export(instance,to:Exchange.packs,name:title); return {} }
             } }
             Button("导入整合包") { select("store_pack") }
         }
@@ -307,59 +255,6 @@ private extension Launcher {
                 ShareLink("导出整合包",item:pack)
                 Button("删除整合包",role:.destructive) { confirm("删除此整合包？") { perform {try FileManager.default.removeItem(at:pack);return {}} } }
             }
-        }
-    }
-    @ViewBuilder var cloudPage: some View {
-        Section("iCloud 云盘") {
-            Button(folderName.isEmpty ? "选择共用文件夹" : "更换文件夹 · "+folderName) { select("sync_folder",folder:true) }
-            if !folderName.isEmpty {
-                Button("断开文件夹") {
-                    UserDefaults.standard.removeObject(forKey:Exchange.bookmark)
-                    folderName=""; snapshots=[]
-                }
-            }
-            Text("两台设备选择同一个 iCloud 云盘文件夹。上传包含 Mod 与存档的快照，接收时恢复为独立实例。").font(.caption)
-            selector
-            if let instance { Button("上传当前快照") {
-                perform {
-                    let files = try Exchange.withFolder { folder in
-                        try Exchange.export(instance,kind:"snapshot",to:folder,name:instance.name)
-                        return try Exchange.snapshots(in:folder)
-                    }
-                    return { snapshots=files }
-                }
-            }.disabled(folderName.isEmpty) }
-            Button("刷新快照") { refreshCloud() }.disabled(folderName.isEmpty)
-        }
-        Section("可恢复的快照") {
-            ForEach(snapshots) { item in
-                Button {
-                    perform {
-                        let result=try Exchange.withFolder { try Exchange.restore($0.appendingPathComponent(item.url.lastPathComponent)) }
-                        return { instanceID=result.id; page = .instances }
-                    }
-                } label: {
-                    VStack(alignment:.leading) {
-                        Text(item.url.deletingPathExtension().lastPathComponent)
-                        Text(item.status).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-            }
-            Button("从文件恢复快照") { select("import_bundle") }
-        }
-    }
-    func refreshCloud() {
-        guard UserDefaults.standard.data(forKey:Exchange.bookmark) != nil else { return }
-        perform {
-            let result=try Exchange.withFolder { folder in (folder.lastPathComponent,try Exchange.snapshots(in:folder)) }
-            return { folderName=result.0; snapshots=result.1 }
-        }
-    }
-    func network(_ work: @escaping @MainActor () async throws -> Void) {
-        working=true
-        Task { @MainActor in
-            defer {working=false}
-            do {try await work()} catch { self.error=error.localizedDescription }
         }
     }
 }

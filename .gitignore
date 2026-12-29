@@ -5,3 +5,15 @@ Dist/
 __pycache__/
 *.xcuserstate
 tests/ios/*.xcodeproj/
+GameLibrary/*.love
+windows/bin/
+windows/obj/
+windows/.vs/
+android/.gradle/
+android/.kotlin/
+android/.idea/
+android/local.properties
+android/**/build/
+*.keystore
+*.jks
+*.pfx

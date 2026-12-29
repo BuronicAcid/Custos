@@ -13,10 +13,49 @@ final class CustosSceneDelegate: UIResponder, UIWindowSceneDelegate {
             name: UIWindow.didBecomeVisibleNotification, object: nil)
     }
 
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        StopDelivery.end()
+        MobileGame.setForeground(true)
+    }
+    func sceneWillResignActive(_ scene: UIScene) { MobileGame.setForeground(false, beforeSuspend: StopDelivery.begin) }
+    func sceneDidEnterBackground(_ scene: UIScene) { MobileGame.setForeground(false, beforeSuspend: StopDelivery.begin) }
+    func sceneDidDisconnect(_ scene: UIScene) { MobileGame.setForeground(false, beforeSuspend: StopDelivery.begin) }
+
     @objc private func attachWindow(_ note: Notification) {
         guard let window = note.object as? UIWindow, window.windowScene == nil else { return }
         window.windowScene = scene
     }
+}
+
+@MainActor
+private enum StopDelivery {
+    private static var delivery: UIBackgroundTaskIdentifier = .invalid
+
+    static func begin() {
+        // Rust sends asynchronously. Give the stop notification a short,
+        // bounded opportunity to leave the device before suspension.
+        end()
+        delivery = UIApplication.shared.beginBackgroundTask(withName: "Steam play session") { end() }
+        let task = delivery
+        if task != .invalid {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                if delivery == task { end() }
+            }
+        }
+    }
+
+    static func end() {
+        guard delivery != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(delivery)
+        delivery = .invalid
+    }
+}
+
+// Called on SDL's main thread after love.run has produced the game loop,
+// on a game error, and after runlove exits back to the launcher.
+@_cdecl("custos_game_playing")
+public func custosGamePlaying(_ active: Int32) {
+    MainActor.assumeIsolated { MobileGame.setRunning(active != 0) }
 }
 
 private final class LauncherController: UIHostingController<Launcher> {
@@ -36,11 +75,14 @@ public func custosSelectInstance() {
                 throw CocoaError(.fileWriteUnknown)
             }
             setvbuf(stdout,nil,_IONBF,0)
+            setenv("CUSTOS_SHOW_EXIT", UserDefaults.standard.object(forKey:"CustosShowExit") as? Bool == false ? "0" : "1", 1)
             setenv("CUSTOS_HAPTICS", plan.instance.haptics == false ? "0" : "1", 1)
             setenv("SDL_IOS_ORIENTATIONS", "LandscapeLeft LandscapeRight", 1)
+            setenv("CUSTOS_RUN_LOG",plan.log,1)
             setenv("CUSTOS_GAME",plan.game,1)
             setenv("LOVELY_MOD_DIR",plan.mods,1)
             setenv("CUSTOS_SAVE",plan.save,1)
+            MobileGame.select(plan.instance)
             ready = true
         })
         let window: UIWindow
