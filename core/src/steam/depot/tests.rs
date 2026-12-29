@@ -175,6 +175,35 @@ impl ChunkSource for LocalChunks {
 }
 
 #[tokio::test]
+async fn windows_depot_paths_select_only_the_exact_mac_archive() {
+    let mut manifest = fixture();
+    manifest.files[0].file_name = r"Balatro.app\Contents\Resources\Balatro.love".into();
+    let temp = tempfile::tempdir().unwrap();
+    write_archive(
+        LocalChunks { corrupt: false },
+        &manifest,
+        temp.path(),
+        |_| {},
+    )
+    .await
+    .unwrap();
+    let archive = temp.path().join(PathBuf::from_iter(ARCHIVE.split('/')));
+    assert_eq!(std::fs::read(archive).unwrap(), b"firstnext");
+    manifest.files.push(fixture().files.remove(0));
+    assert!(archive_plan(&manifest).is_err());
+    manifest.files.pop();
+    for name in [
+        r"..\Balatro.app\Contents\Resources\Balatro.love",
+        r"C:\Balatro.app\Contents\Resources\Balatro.love",
+        r"Balatro.app\Contents\Resources\.\Balatro.love",
+        r"Other\Balatro.love",
+    ] {
+        manifest.files[0].file_name = name.into();
+        assert!(archive_plan(&manifest).is_err());
+    }
+}
+
+#[tokio::test]
 async fn only_publish_the_requested_archive_after_verification() {
     let temp = tempfile::tempdir().unwrap();
     let mut manifest = fixture();

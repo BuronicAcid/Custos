@@ -378,7 +378,11 @@ impl ChunkSource for Source<'_> {
 }
 
 fn archive_plan(manifest: &DepotManifest) -> Result<DepotPlan> {
-    let plan = DepotPlan::new(None, manifest, |path| path == ARCHIVE);
+    // steamwire converts depot names to the host OS separator, even when
+    // downloading a Mac depot on Windows. Keep the exact path and count
+    // both spellings together so an ambiguous manifest is still rejected.
+    let windows = ARCHIVE.replace('/', "\\");
+    let plan = DepotPlan::new(None, manifest, |path| path == ARCHIVE || path == windows);
     ensure!(
         plan.files.len() == 1 && plan.directories.is_empty() && plan.symlinks.is_empty(),
         "Steam 清单中缺少唯一的 Balatro.love 文件。"
@@ -461,7 +465,7 @@ pub(super) async fn download(
         .await?;
         check_account(client, ent.owner)?;
         progress(1.0);
-        Ok(dest.join(ARCHIVE))
+        Ok(dest.join(PathBuf::from_iter(ARCHIVE.split('/'))))
     })
     .await
     .context("Steam 下载超时，请重试。")?

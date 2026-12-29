@@ -499,7 +499,11 @@ pub fn request(root: &Path, q: &Value) -> Result<Value> {
     Ok(json!(inst))
 }
 
-/// Both arguments must be valid, NUL-terminated UTF-8 strings for the duration of the call.
+/// Return a JSON response owned by the caller. Release it with [custos_free].
+///
+/// # Safety
+/// Each non-null argument must point to a readable, NUL-terminated UTF-8
+/// string that remains valid and unmodified for the duration of the call.
 #[no_mangle]
 pub unsafe extern "C" fn custos_request(root: *const c_char, query: *const c_char) -> *mut c_char {
     let result = std::panic::catch_unwind(|| -> Result<Value> {
@@ -516,6 +520,11 @@ pub unsafe extern "C" fn custos_request(root: *const c_char, query: *const c_cha
     };
     CString::new(value.to_string()).unwrap().into_raw()
 }
+/// Release a response allocated by [custos_request].
+///
+/// # Safety
+/// Pass null or the unmodified pointer returned by [custos_request], exactly
+/// once. No references to the response may survive this call.
 #[no_mangle]
 pub unsafe extern "C" fn custos_free(p: *mut c_char) {
     if !p.is_null() {
