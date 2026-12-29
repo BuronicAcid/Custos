@@ -5,7 +5,8 @@ struct Launcher: View {
     @AppStorage("CustosShowExit") private var showExit = true
     let start: (Launch) throws -> Void
     @State private var catalog = Catalog()
-    @State private var instanceID = ""
+    @State private var instanceID = Library.catalogTest ? "" :
+        (UserDefaults.standard.string(forKey: "CustosSelectedInstance") ?? "")
     @State private var gameID = ""
     @State private var name = ""
     @State private var picker = false
@@ -38,6 +39,9 @@ struct Launcher: View {
     @State private var actionTitle = ""
     @State private var confirmedAction: (() -> Void)?
     @State private var cacheStatus = ""
+    #if os(macOS)
+    @State private var isDropping = false
+    #endif
 
     var body: some View {
         Group {
@@ -45,16 +49,46 @@ struct Launcher: View {
             NavigationSplitView {
                 List(Page.allCases, selection: $page) { item in
                     Label(item.rawValue, systemImage:item.icon).tag(item)
-                }.navigationTitle("Custos")
+                }.navigationTitle("Custos").navigationSplitViewColumnWidth(min: 145, ideal: 185, max: 260)
             } detail: { content(page) }
+            .dropDestination(for: URL.self) { urls, _ in
+                guard urls.count == 1, let url = urls.first, url.isFileURL, !working else { return false }
+                let op: String
+                switch url.pathExtension.lowercased() {
+                case "love", "exe": op = "import_game"
+                case "custospack": op = "store_pack"
+                case "zip": op = page == .games ? "import_game" : "install"
+                default:
+                    guard url.hasDirectoryPath else { return false }
+                    op = "install"
+                }
+                let id = instanceID
+                if op == "install" {
+                    guard let instance else { error = "请先在游戏库创建实例。"; return false }
+                    confirm("将「\(url.lastPathComponent)」装入「\(instance.name)」？同名模组将被替换。") {
+                        importItem(url, operation: op, instance: id)
+                    }
+                } else { importItem(url, operation: op, instance: id) }
+                return true
+            } isTargeted: { isDropping = $0 }
+            .overlay {
+                if isDropping {
+                    RoundedRectangle(cornerRadius: 16).strokeBorder(Color.accentColor, lineWidth: 3)
+                        .padding(8).allowsHitTesting(false)
+                }
+            }
             #else
             TabView(selection:$page) {
                 ForEach(Page.allCases) { item in
                     NavigationStack { content(item) }
                         .tabItem { Label(item.rawValue,systemImage:item.icon) }.tag(item)
                 }
-            }
+            }.tabViewStyle(.sidebarAdaptable)
             #endif
+        }
+        .onChange(of: instanceID) { _, id in
+            guard !Library.catalogTest else { return }
+            UserDefaults.standard.set(id, forKey: "CustosSelectedInstance")
         }
         .disabled(working)
         .overlay { if working { ProgressView().padding().background(.regularMaterial,in:RoundedRectangle(cornerRadius:12)) } }
@@ -81,29 +115,29 @@ struct Launcher: View {
             }
             .fileImporter(isPresented: $picker, allowedContentTypes: folder ? [.folder] : [.data]) { result in
                 guard case let .success(url) = result else { return }
-                let op = operation
-                let id = instanceID
-                perform {
-                    let access = url.startAccessingSecurityScopedResource()
-                    defer { if access { url.stopAccessingSecurityScopedResource() } }
-                    switch op {
-                    case "store_pack":
-                        let dir = Exchange.packs
-                        try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
-                        try Library.validatePack(url)
-                        let file=dir.appendingPathComponent(UUID().uuidString + " " + url.deletingPathExtension().lastPathComponent + ".custospack")
-                        try FileManager.default.copyItem(at:url,to:file)
-                        return {}
-                    default: break
-                    }
-                    if op == "import_game" {
-                        let game = try Library.request(["op":op, "path":url.path], as: Game.self)
-                        return { gameID = game.id }
-                    }
-                    _ = try Library.request(["op":op,"instance":id,"path":url.path], as: Instance.self)
-                    return {}
-                }
+                importItem(url, operation: operation, instance: instanceID)
             }
+    }
+    private func importItem(_ url: URL, operation op: String, instance id: String) {
+        perform {
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            switch op {
+            case "store_pack":
+                let dir = Exchange.packs
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                try Library.validatePack(url)
+                let file = dir.appendingPathComponent(UUID().uuidString + " " + url.deletingPathExtension().lastPathComponent + ".custospack")
+                try FileManager.default.copyItem(at: url, to: file)
+                return { page = .packs }
+            case "import_game":
+                let game = try Library.request(["op": op, "path": url.path], as: Game.self)
+                return { gameID = game.id; page = .games }
+            default:
+                _ = try Library.request(["op": op, "instance": id, "path": url.path], as: Instance.self)
+                return {}
+            }
+        }
     }
     private func select(_ op: String, folder: Bool = false) { operation = op; self.folder = folder; picker = true }
     private func reload() throws {
@@ -134,7 +168,10 @@ struct Launcher: View {
         #if os(iOS)
         command["desktopControls"] = true
         #endif
-        mutate(command)
+        perform {
+            let instance = try Library.request(command, as: Instance.self)
+            return { instanceID = instance.id; page = .instances; name = "" }
+        }
     }
     private func launch() {
         let id = instanceID
@@ -187,8 +224,16 @@ private extension Launcher {
                 selector
                 LabeledContent("游戏版本",value:catalog.games.first(where:{$0.id==instance.game})?.version ?? instance.game)
                 Button("启动游戏",systemImage:"play.fill") { launch() }.accessibilityIdentifier("launchGame")
-                Button("查看运行日志") { logs() }
-                Button("导入存档文件夹") { select("import_slot",folder:true) }
+                    .buttonStyle(.borderedProminent).controlSize(.large)
+                    .keyboardShortcut(.return, modifiers: .command)
+                Button("管理模组", systemImage: "puzzlepiece.extension") { page = .mods }
+                Button("查看运行日志", systemImage: "doc.text.magnifyingglass") { logs() }
+                Button("导入存档文件夹", systemImage: "folder.badge.plus") { select("import_slot",folder:true) }
+                #if os(macOS)
+                Button("在 Finder 中显示存档", systemImage: "folder") {
+                    NSWorkspace.shared.open(Library.root.appendingPathComponent("instances/\(instance.id)/save"))
+                }
+                #endif
             }
             #if os(iOS)
             Section("操作与触感") {

@@ -135,6 +135,7 @@ if opt.platform!="mac":
     preset("SilkTouch","https://github.com/HuyTheKiller/SilkTouch","a8fbd9c9c9abe16e4aea0f83e04f0d837ff4a333")
 shutil.copytree(root/"runtime"/("Desktop" if opt.platform=="mac" else "Mobile"),presets/"CustosPlatform")
 resource_dir = presets.parent
+run("sips", "-Z", "256", root/"Assets/Custos.png", "--out", resource_dir/"CustosBadge.png")
 shutil.copytree(root/"Notices", resource_dir/"Notices")
 plist_path = (out/"Contents" if opt.platform=="mac" else out)/"Info.plist"
 with tempfile.TemporaryDirectory(prefix="custos-icons-") as tmp:

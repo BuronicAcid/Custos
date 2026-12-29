@@ -59,7 +59,9 @@ public func custosGamePlaying(_ active: Int32) {
 }
 
 private final class LauncherController: UIHostingController<Launcher> {
-    override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .portrait }
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        UIDevice.current.userInterfaceIdiom == .pad ? .allButUpsideDown : .portrait
+    }
     override var preferredInterfaceOrientationForPresentation: UIInterfaceOrientation { .portrait }
 }
 

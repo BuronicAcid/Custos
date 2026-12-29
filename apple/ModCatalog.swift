@@ -71,6 +71,7 @@ final class ModBrowser {
     var selected: ModItem?
     @ObservationIgnored private var last: ModRequest?
     @ObservationIgnored private var attempted = Set<String>()
+    @ObservationIgnored private var refreshTask: Task<Void, Never>?
 
     func request(_ id: String) -> ModRequest {
         ModRequest(instance: id, online: online, query: search, source: online ? source : "all",
@@ -100,12 +101,13 @@ final class ModBrowser {
         }
     }
 
-    func refresh(_ sources: [ModSource]) {
-        guard !refreshing && !sources.isEmpty else { return }
+    @discardableResult
+    func refresh(_ sources: [ModSource]) -> Task<Void, Never>? {
+        guard !refreshing && !sources.isEmpty else { return refreshTask }
         attempted.formUnion(sources.map(\.id))
         failedSources = []
         refreshing = true
-        Task {
+        let task = Task {
             await withTaskGroup(of: String?.self) { tasks in
                 for item in sources {
                     tasks.addTask {
@@ -121,8 +123,11 @@ final class ModBrowser {
                 }
             }
             refreshing = false
+            refreshTask = nil
             revision += 1
         }
+        refreshTask = task
+        return task
     }
 
     func reset() {
@@ -201,7 +206,9 @@ struct ModThumbnail: View {
             LinearGradient(colors: [tint, .indigo], startPoint: .topLeading, endPoint: .bottomTrailing)
             if let bitmap {
                 Color.black.opacity(0.6)
-                Image(decorative: bitmap, scale: 1).resizable().scaledToFill()
+                let isWide = bitmap.width * 4 > bitmap.height * 5
+                Image(decorative: bitmap, scale: 1).resizable()
+                    .aspectRatio(contentMode: isWide ? .fit : .fill)
             } else {
                 Color.black.opacity(0.18)
                 Text(item.initials).font(.system(size: size * 0.36, weight: .heavy, design: .rounded))
@@ -214,8 +221,10 @@ struct ModThumbnail: View {
         .accessibilityHidden(true)
         .task(id: item.localIcon + "\n" + item.icon) {
             bitmap = nil
-            guard !item.localIcon.isEmpty || !item.icon.isEmpty else { return }
-            let loaded = await ModThumbnailLoader.shared.image(local: item.localIcon, remote: item.icon)
+            let local = item.modId == "CustosPlatform" && item.localIcon.isEmpty
+                ? Bundle.main.path(forResource: "CustosBadge", ofType: "png") ?? "" : item.localIcon
+            guard !local.isEmpty || !item.icon.isEmpty else { return }
+            let loaded = await ModThumbnailLoader.shared.image(local: local, remote: item.icon)
             if !Task.isCancelled { bitmap = loaded }
         }
     }

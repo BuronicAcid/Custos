@@ -205,12 +205,18 @@ final class ModTests: XCTestCase {
         app.launchArguments = ["-CustosModTests"]
         app.launch()
         let debug = app.buttons["modTile-local:DebugPlus"]
-        try XCTSkipUnless(debug.waitForExistence(timeout: 10), "Seed the isolated catalog fixture first")
+        XCTAssertTrue(debug.waitForExistence(timeout: 10), "Seed the isolated catalog fixture first")
         debug.tap()
         XCTAssertTrue(app.buttons["modDetailToggle"].waitForExistence(timeout: 4))
         XCTAssertTrue(app.buttons["modRemove"].exists)
         capture("local-details")
-        app.buttons["完成"].tap()
+        app.buttons["modDetailToggle"].tap()
+        let toggle = app.switches["modToggle-DebugPlus"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 4))
+        XCTAssertEqual(toggle.value as? String, "0")
+        toggle.tap()
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: toggle)
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 5), .completed)
         app.segmentedControls.buttons["在线目录"].tap()
         let next = app.buttons["nextPage"]
         let previous = app.buttons["previousPage"]

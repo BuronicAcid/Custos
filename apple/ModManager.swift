@@ -24,11 +24,20 @@ private enum ModChange: Sendable {
 }
 
 private enum Palette {
-    static let accent = Color(red: 0.31, green: 0.38, blue: 0.86)
+    static let action = Color(red: 0.27, green: 0.34, blue: 0.78)
     #if os(macOS)
+    static let accent = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(red: 0.62, green: 0.70, blue: 1, alpha: 1)
+            : NSColor(red: 0.26, green: 0.32, blue: 0.76, alpha: 1)
+    })
     static let backdrop = Color(nsColor: .windowBackgroundColor)
     static let surface = Color(nsColor: .controlBackgroundColor)
     #else
+    static let accent = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark ? UIColor(red: 0.62, green: 0.70, blue: 1, alpha: 1)
+            : UIColor(red: 0.26, green: 0.32, blue: 0.76, alpha: 1)
+    })
     static let backdrop = Color(uiColor: .systemGroupedBackground)
     static let surface = Color(uiColor: .secondarySystemGroupedBackground)
     #endif
@@ -42,6 +51,7 @@ struct ModManager: View {
     let updated: () throws -> Void
     @State private var pending: String?
     @FocusState private var enteringQuery: Bool
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private var current: Instance? { instances.first { $0.id == instanceID } }
     private var instanceName: String { current?.name ?? "未选择实例" }
@@ -64,12 +74,23 @@ struct ModManager: View {
                     if results.items.isEmpty {
                         emptyView
                     } else {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 302, maximum: 530), spacing: 14, alignment: .top)],
+                        LazyVGrid(columns: [GridItem(textSize.isAccessibilitySize ? .flexible(minimum: 0) :
+                            .adaptive(minimum: 282, maximum: 530), spacing: 14, alignment: .top)],
                                   alignment: .leading, spacing: 12) {
                             ForEach(results.items) { item in
                                 ModTile(item: item, online: browser.online, busy: pending == item.key,
                                         open: { browser.selected = item },
                                         toggle: { perform(.toggle($0), item) })
+                                    .contextMenu {
+                                        Button("查看详情", systemImage: "info.circle") { browser.selected = item }
+                                        if let enabled = item.enabled, !browser.online {
+                                            Button(enabled ? "停用模组" : "启用模组",
+                                                   systemImage: enabled ? "pause.circle" : "play.circle") {
+                                                perform(.toggle(!enabled), item)
+                                            }
+                                        }
+                                        if let url = item.website { ShareLink(item: url) }
+                                    }
                             }
                         }
                         .disabled(pending != nil || browser.reading)
@@ -80,18 +101,25 @@ struct ModManager: View {
                 .frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
+            #if os(iOS)
+            .refreshable {
+                if browser.online { await browser.refresh(results.sources)?.value }
+                else { browser.revision += 1 }
+            }
+            #endif
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if results.pages > 1 && !enteringQuery { pager }
             }
             .onChange(of: browser.page) { _, _ in scroll.scrollTo("start", anchor: .top) }
             .onChange(of: browser.online) { _, _ in
                 browser.reset()
+                browser.selected = nil
                 scroll.scrollTo("start", anchor: .top)
             }
-            .onChange(of: browser.source) { _, _ in browser.page = 1 }
-            .onChange(of: browser.filter) { _, _ in browser.page = 1 }
+            .onChange(of: browser.source) { _, _ in browser.page = 1; browser.selected = nil }
+            .onChange(of: browser.filter) { _, _ in browser.page = 1; browser.selected = nil }
             .onChange(of: browser.search) { _, _ in browser.page = 1 }
-            .onChange(of: instanceID) { _, _ in browser.page = 1 }
+            .onChange(of: instanceID) { _, _ in browser.page = 1; browser.selected = nil }
         }
         .background(Palette.backdrop)
         .navigationTitle("模组")
@@ -103,16 +131,29 @@ struct ModManager: View {
             let r = request
             await browser.load(r)
         }
-        .sheet(item: $browser.selected) { item in
-            ModInfo(item: item, instance: current?.name, busy: pending != nil, perform: { perform($0, item) })
-                .interactiveDismissDisabled(pending != nil)
-                .alert("模组操作失败", isPresented: errorBinding(inSheet: true)) {
-                    Button("好") { browser.failure = nil }
-                } message: { Text(browser.failure ?? "") }
+        #if os(macOS)
+        .inspector(isPresented: Binding(get: { browser.selected != nil }, set: {
+            if !$0 && pending == nil { browser.selected = nil }
+        })) {
+            if let item = browser.selected {
+                info(item).inspectorColumnWidth(min: 320, ideal: 400, max: 540)
+            }
         }
+        #else
+        .sheet(item: $browser.selected) { info($0).interactiveDismissDisabled(pending != nil) }
+        #endif
         .alert("模组操作失败", isPresented: errorBinding(inSheet: false)) {
             Button("好") { browser.failure = nil }
         } message: { Text(browser.failure ?? "") }
+    }
+
+    private func info(_ item: ModItem) -> some View {
+        ModInfo(item: item, instance: current?.name, busy: pending != nil,
+                close: { browser.selected = nil }, perform: { perform($0, item) })
+            .id(item.key)
+            .alert("模组操作失败", isPresented: errorBinding(inSheet: true)) {
+                Button("好") { browser.failure = nil }
+            } message: { Text(browser.failure ?? "") }
     }
 
     private func errorBinding(inSheet: Bool) -> Binding<Bool> {
@@ -138,8 +179,10 @@ struct ModManager: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.24)).rotationEffect(.degrees(-14)).offset(x: -5)
                 RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.94))
-                Image(systemName: "suit.spade.fill").font(.system(size: 22, weight: .bold)).foregroundStyle(Palette.accent)
+                Image(systemName: "suit.spade.fill").font(.system(size: 22, weight: .bold)).foregroundStyle(Color.indigo)
             }.frame(width: 33, height: 43).padding(.leading, 6).accessibilityHidden(true)
+                .opacity(textSize.isAccessibilitySize ? 0 : 1)
+                .frame(width: textSize.isAccessibilitySize ? 0 : nil)
             VStack(alignment: .leading, spacing: 5) {
                 if instances.isEmpty {
                     Text("尚未创建实例").font(.headline)
@@ -163,8 +206,14 @@ struct ModManager: View {
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel("切换实例，当前为\(instanceName)")
                     .accessibilityIdentifier("modInstance")
-                    Text("已启用 \(results.enabledCount)   /   已安装 \(results.installedCount)")
-                        .font(.subheadline).monospacedDigit().opacity(0.9)
+                    ViewThatFits(in: .horizontal) {
+                        Text("已启用 \(results.enabledCount)   /   已安装 \(results.installedCount)").fixedSize()
+                        VStack(alignment: .leading) {
+                            Text("已启用 \(results.enabledCount)")
+                            Text("已安装 \(results.installedCount)")
+                        }
+                    }
+                    .font(.subheadline).monospacedDigit().opacity(0.95)
                 }
             }
             Spacer(minLength: 2)
@@ -174,7 +223,8 @@ struct ModManager: View {
                     Button("导入文件夹", systemImage: "folder") { importFile(true) }
                 } label: {
                     Label("导入", systemImage: "plus").font(.subheadline.bold())
-                        .padding(.horizontal, 12).frame(minHeight: 36)
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                        .padding(.horizontal, 12).frame(minHeight: 40)
                         .background(.white.opacity(0.18), in: Capsule())
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
@@ -183,7 +233,7 @@ struct ModManager: View {
         }
         .foregroundStyle(.white).tint(.white)
         .padding(16)
-        .background(LinearGradient(colors: [Color(red:0.16,green:0.23,blue:0.57), Palette.accent],
+        .background(LinearGradient(colors: [Color(red:0.16,green:0.23,blue:0.57), Color(red:0.31,green:0.38,blue:0.86)],
                                    startPoint: .topLeading, endPoint: .bottomTrailing),
                     in: RoundedRectangle(cornerRadius: 19, style: .continuous))
     }
@@ -195,7 +245,11 @@ struct ModManager: View {
                 Text("在线目录").tag(true)
             }.labelsHidden().pickerStyle(.segmented).accessibilityIdentifier("modScope")
             HStack(spacing: 9) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                Button { enteringQuery = true } label: {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain).accessibilityLabel("搜索模组")
+                .keyboardShortcut("f", modifiers: .command)
                 TextField("搜索名称、作者或类别", text: $browser.search)
                     .textFieldStyle(.plain).focused($enteringQuery)
                     .autocorrectionDisabled().onSubmit { enteringQuery = false }
@@ -237,14 +291,16 @@ struct ModManager: View {
                 if browser.online {
                     if browser.refreshing { ProgressView().controlSize(.small) }
                     else {
-                        Button { browser.refresh(results.sources) } label: {
+                        Button { _ = browser.refresh(results.sources) } label: {
                             Image(systemName: "arrow.clockwise").frame(minWidth: 30, minHeight: 28)
                         }
                         .buttonStyle(.plain).accessibilityLabel("刷新全部来源").accessibilityIdentifier("modRefresh")
+                        .keyboardShortcut("r", modifiers: .command)
                     }
                 }
             }
             .frame(minHeight: 28)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
     }
 
@@ -252,6 +308,7 @@ struct ModManager: View {
         HStack {
             Button { browser.page -= 1 } label: { Label("上一页", systemImage: "chevron.left").frame(minHeight: 38) }
                 .accessibilityIdentifier("previousPage").disabled(browser.page <= 1 || browser.reading)
+                .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
             Spacer()
             Menu {
                 Picker("跳转到", selection: $browser.page) {
@@ -265,8 +322,10 @@ struct ModManager: View {
             Button { browser.page += 1 } label: {
                 HStack(spacing: 5) { Text("下一页"); Image(systemName: "chevron.right") }.frame(minHeight: 38)
             }.accessibilityIdentifier("nextPage").disabled(browser.page >= results.pages || browser.reading)
+                .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
         }
         .buttonStyle(.borderless)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .padding(.horizontal, 24).padding(.vertical, 5)
         .background(.regularMaterial).overlay(alignment: .top) { Divider() }
     }
@@ -297,16 +356,19 @@ private struct ModTile: View {
     let busy: Bool
     let open: () -> Void
     let toggle: (Bool) -> Void
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        HStack(spacing: 10) {
+        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) :
+            AnyLayout(HStackLayout(spacing: 10))
+        layout {
             Button(action: open) {
                 HStack(alignment: .center, spacing: 13) {
                     ModThumbnail(item: item, size: online ? 68 : 54)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(item.name).font(.headline).lineLimit(1)
+                        Text(item.name).font(.headline).lineLimit(textSize.isAccessibilitySize ? 3 : 1)
                         Text([item.author, item.release].filter { !$0.isEmpty }.joined(separator: " · "))
-                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(textSize.isAccessibilitySize ? 2 : 1)
                         if online {
                             HStack(spacing: 6) {
                                 Text(item.sourceLabel).font(.caption2.bold()).foregroundStyle(Palette.accent)
@@ -333,7 +395,7 @@ private struct ModTile: View {
                 ProgressView().controlSize(.small)
             } else if !online {
                 Toggle("启用 \(item.name)", isOn: Binding(get: { item.enabled == true }, set: toggle))
-                    .labelsHidden().toggleStyle(.switch)
+                    .labelsHidden().toggleStyle(.switch).tint(Palette.action)
                     .accessibilityIdentifier("modToggle-" + item.modId)
             }
         }
@@ -347,8 +409,8 @@ private struct ModInfo: View {
     let item: ModItem
     let instance: String?
     let busy: Bool
+    let close: () -> Void
     let perform: (ModChange) -> Void
-    @Environment(\.dismiss) private var dismiss
     @State private var confirmRemove = false
     @State private var confirmReplace = false
     private var local: Bool { item.key.hasPrefix("local:") }
@@ -359,7 +421,7 @@ private struct ModInfo: View {
             HStack {
                 Text("模组详情").font(.headline)
                 Spacer()
-                Button("完成") { dismiss() }.disabled(busy)
+                Button("完成", action: close).disabled(busy).keyboardShortcut(.cancelAction)
             }.padding(18)
             Divider()
             ScrollView {
@@ -412,9 +474,7 @@ private struct ModInfo: View {
         .confirmationDialog("用所选版本替换「\(target)」中的 \(item.name)？", isPresented: $confirmReplace, titleVisibility: .visible) {
             Button("替换版本") { perform(.install) }
         }
-        #if os(macOS)
-        .frame(minWidth: 420, idealWidth: 520, maxWidth: 760, minHeight: 440, idealHeight: 590)
-        #else
+        #if os(iOS)
         .presentationDragIndicator(.visible)
         #endif
     }
@@ -438,7 +498,7 @@ private struct ModInfo: View {
                 Button("移除", role: .destructive) { confirmRemove = true }.accessibilityIdentifier("modRemove")
                 Spacer()
                 Button(enabled ? "停用模组" : "启用模组") { perform(.toggle(!enabled)) }
-                    .buttonStyle(.borderedProminent).controlSize(.large).accessibilityIdentifier("modDetailToggle")
+                    .buttonStyle(.borderedProminent).controlSize(.large).tint(Palette.action).accessibilityIdentifier("modDetailToggle")
             }
         } else if instance != nil {
             Button {
@@ -447,7 +507,7 @@ private struct ModInfo: View {
                 Label(item.enabled == nil ? "安装到「\(target)」" : "替换「\(target)」中的版本",
                       systemImage: "arrow.down.circle").lineLimit(2).frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent).controlSize(.large).accessibilityIdentifier("modInstall")
+            .buttonStyle(.borderedProminent).controlSize(.large).tint(Palette.action).accessibilityIdentifier("modInstall")
         } else {
             Text("请先在游戏库创建实例").font(.callout).foregroundStyle(.secondary)
         }
