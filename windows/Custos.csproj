@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <RootNamespace>Custos</RootNamespace>
+    <AssemblyName>Custos</AssemblyName>
+    <Version>0.5.0</Version>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <UseWinUI>true</UseWinUI>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <PublishTrimmed>false</PublishTrimmed>
+    <PublishReadyToRun>false</PublishReadyToRun>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <CustosRuntime Condition="'$(CustosRuntime)' == ''">$(MSBuildThisFileDirectory)..\.build\portable\windows</CustosRuntime>
+    <ApplicationIcon Condition="Exists('$(CustosRuntime)\Assets\Custos.ico')">$(CustosRuntime)\Assets\Custos.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260921001" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.9457" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.16" />
+    <PackageReference Include="QRCoder" Version="1.10.0" />
+    <Content Include="$(CustosRuntime)\Assets\**\*" Link="Assets\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(CustosRuntime)\Runtime\**\*" Link="Runtime\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(CustosRuntime)\custos_core.dll" Link="custos_core.dll" Condition="Exists('$(CustosRuntime)\custos_core.dll')"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="ValidateRuntime" BeforeTargets="Publish">
+    <Error Condition="!Exists('$(CustosRuntime)\custos_core.dll') Or !Exists('$(CustosRuntime)\Runtime\custos_lovely.dll') Or !Exists('$(CustosRuntime)\Runtime\love.exe') Or !Exists('$(CustosRuntime)\Assets\custos.love')"
+           Text="Build the Custos native libraries first with scripts/portable.py windows." />
+  </Target>
+</Project>

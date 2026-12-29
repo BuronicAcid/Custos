@@ -1,0 +1,168 @@
+<Window x:Class="Custos.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:Custos" Title="Custos">
+    <Grid x:Name="Shell" Loaded="LoadedShell" AllowDrop="True" DragOver="OnDragOver" Drop="OnDrop">
+        <Grid.KeyboardAccelerators>
+            <KeyboardAccelerator Key="F" Modifiers="Control" Invoked="FocusSearch"/>
+            <KeyboardAccelerator Key="O" Modifiers="Control" Invoked="PickFile"/>
+            <KeyboardAccelerator Key="F5" Invoked="RefreshPage"/>
+        </Grid.KeyboardAccelerators>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="40"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <Grid x:Name="DragRegion" Background="Transparent">
+            <StackPanel Orientation="Horizontal" Spacing="10" Margin="16,0" VerticalAlignment="Center">
+                <Image x:Name="AppLogo" Width="22" Height="22"/>
+                <TextBlock Text="Custos" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            </StackPanel>
+        </Grid>
+        <NavigationView x:Name="Nav" Grid.Row="1" IsSettingsVisible="False" IsBackButtonVisible="Collapsed"
+                        IsTitleBarAutoPaddingEnabled="False" PaneDisplayMode="Auto" OpenPaneLength="216"
+                        ExpandedModeThresholdWidth="960" CompactModeThresholdWidth="710" SelectionChanged="Navigate">
+            <NavigationView.MenuItems>
+                <NavigationViewItem x:Name="HomeTab" Content="实例" Tag="home" Icon="Play"/>
+                <NavigationViewItem x:Name="GamesTab" Content="游戏库" Tag="games" Icon="Library"/>
+                <NavigationViewItem x:Name="ModsTab" Content="模组" Tag="mods">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xEA86;"/></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="PacksTab" Content="整合包" Tag="packs">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE7B8;"/></NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.MenuItems>
+            <NavigationView.FooterMenuItems>
+                <NavigationViewItem Content="设置与帮助" Tag="settings" Icon="Setting"/>
+            </NavigationView.FooterMenuItems>
+            <Grid x:Name="FrameArea" Margin="24,12,24,16" MaxWidth="1440" SizeChanged="WindowResized">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <Grid Margin="0,0,0,16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="TitleText" Style="{ThemeResource TitleTextBlockStyle}"/>
+                    <Button x:Name="MainAction" Grid.Column="1" Style="{ThemeResource AccentButtonStyle}" Click="ActionClick"/>
+                </Grid>
+                <InfoBar x:Name="Message" Grid.Row="1" Margin="0,0,0,12" IsOpen="False"/>
+                <ScrollViewer x:Name="Scroller" Grid.Row="2" HorizontalScrollMode="Disabled">
+                    <StackPanel x:Name="Body" Spacing="16" Margin="0,0,12,16"/>
+                </ScrollViewer>
+                <Grid x:Name="ModPanel" Grid.Row="2" Visibility="Collapsed" RowSpacing="12">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <Border CornerRadius="14" Padding="20,14">
+                        <Border.Background>
+                            <LinearGradientBrush EndPoint="1,1">
+                                <GradientStop Color="#FF263A89" Offset="0"/>
+                                <GradientStop Color="#FF5365D8" Offset="1"/>
+                            </LinearGradientBrush>
+                        </Border.Background>
+                        <Grid ColumnSpacing="14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Background="#F2FFFFFF" Width="36" Height="46" CornerRadius="7">
+                                <TextBlock Text="♠" FontFamily="Segoe UI Symbol" FontSize="24" Foreground="#FF344798"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Text="当前实例" Foreground="White" Opacity="0.82" FontSize="12"/>
+                                <TextBlock x:Name="ModSummary" Foreground="White" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <ComboBox x:Name="ModInstance" Grid.Column="2" MinWidth="148" MaxWidth="252"
+                                      RequestedTheme="Dark" AutomationProperties.Name="切换实例" VerticalAlignment="Center"
+                                      SelectionChanged="SelectModInstance" PlaceholderText="尚未创建实例"/>
+                        </Grid>
+                    </Border>
+                    <SelectorBar x:Name="Scope" Grid.Row="1" SelectionChanged="ScopeChanged">
+                        <SelectorBarItem x:Name="Installed" Text="已安装" IsSelected="True"/>
+                        <SelectorBarItem x:Name="Online" Text="在线目录"/>
+                    </SelectorBar>
+                    <Grid Grid.Row="2" ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="Search" PlaceholderText="搜索名称、作者或类别" MaxLength="160"
+                                 AutomationProperties.Name="搜索模组" ToolTipService.ToolTip="搜索 (Ctrl+F)" TextChanged="SearchChanged"/>
+                        <ComboBox x:Name="Source" Grid.Column="1" MinWidth="126" MaxWidth="208"
+                                  AutomationProperties.Name="筛选模组" SelectionChanged="FilterChanged"/>
+                        <Button Grid.Column="2" x:Name="ReloadButton" Click="RefreshSources" ToolTipService.ToolTip="刷新目录 (F5)"
+                                AutomationProperties.Name="刷新目录"><FontIcon Glyph="&#xE72C;" FontSize="16"/></Button>
+                    </Grid>
+                    <Grid Grid.Row="3">
+                        <GridView x:Name="Tiles" SelectionMode="None" IsItemClickEnabled="True"
+                                  ItemClick="OpenDetails" SizeChanged="TileAreaResized"
+                                  ScrollViewer.HorizontalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto">
+                            <GridView.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <ItemsWrapGrid Orientation="Horizontal" ItemHeight="118" ItemWidth="330"/>
+                                </ItemsPanelTemplate>
+                            </GridView.ItemsPanel>
+                            <GridView.ItemContainerStyle>
+                                <Style TargetType="GridViewItem">
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                    <Setter Property="VerticalContentAlignment" Value="Stretch"/>
+                                    <Setter Property="Margin" Value="0,0,10,10"/>
+                                    <Setter Property="Padding" Value="0"/>
+                                    <Setter Property="CornerRadius" Value="12"/>
+                                </Style>
+                            </GridView.ItemContainerStyle>
+                            <GridView.ItemTemplate>
+                                <DataTemplate x:DataType="local:ModTile">
+                                    <Border Padding="14" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="12"
+                                            AutomationProperties.Name="{x:Bind Name}">
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="66"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Grid Width="66" Height="66" CornerRadius="12" Background="{x:Bind Color}">
+                                                <TextBlock Text="{x:Bind Initials}" FontSize="22" Foreground="White" FontWeight="Bold"
+                                                           VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                                <Image Source="{x:Bind Photo, Mode=OneWay}" Stretch="UniformToFill"/>
+                                            </Grid>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+                                                <TextBlock Text="{x:Bind Name}" FontWeight="SemiBold" FontSize="16" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{x:Bind Subtitle}" TextTrimming="CharacterEllipsis" FontSize="12"
+                                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                                <TextBlock Text="{x:Bind Caption}" TextTrimming="CharacterEllipsis" FontSize="12"
+                                                           Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                                            </StackPanel>
+                                            <ToggleSwitch Grid.Column="2" Visibility="{x:Bind SwitchVisibility}" OnContent="" OffContent=""
+                                                          VerticalAlignment="Center" MinWidth="42" Width="46" IsOn="{x:Bind Enabled,Mode=OneWay}"
+                                                          AutomationProperties.Name="{x:Bind Name}" Toggled="ToggleMod"/>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </GridView.ItemTemplate>
+                        </GridView>
+                        <TextBlock x:Name="EmptyMods" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                    </Grid>
+                    <Grid Grid.Row="4" x:Name="Pager" MaxWidth="540" HorizontalAlignment="Stretch">
+                        <Button x:Name="Previous" Content="上一页" HorizontalAlignment="Left" Click="GoPrevious"/>
+                        <ComboBox x:Name="PageNumber" AutomationProperties.Name="跳转页码" HorizontalAlignment="Center" SelectionChanged="GoPage"/>
+                        <Button x:Name="Next" Content="下一页" HorizontalAlignment="Right" Click="GoNext"/>
+                    </Grid>
+                </Grid>
+                <ProgressBar x:Name="BusyBar" Grid.RowSpan="3" IsIndeterminate="True" VerticalAlignment="Top" Visibility="Collapsed"/>
+            </Grid>
+        </NavigationView>
+    </Grid>
+</Window>
