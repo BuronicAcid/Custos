@@ -2,54 +2,50 @@
 
 # Custos
 
-Custos 是 Balatro 的 macOS 与 iOS 启动器。每个实例固定一个游戏版本和一套 Mod，独立保存配置、牌局和运行日志。Apple Silicon Mac 使用侧栏，可以同时运行不同实例。iPhone 的启动器使用竖屏标签页，进入游戏后切换到横屏。
+Custos 是 Balatro 的多实例启动器。每个实例固定一个游戏版本，分别保存模组、设置、牌局和运行日志。四端共用 [Rust 内核](core/src)，界面各自使用平台原生框架。
+
+[下载 0.5.0](https://github.com/BuronicAcid/Custos/releases/tag/v0.5.0) · [验收记录](VALIDATION.md) · [构建与测试](BUILDING.md) · [第三方软件与许可](Notices/README.md)
+
+| 平台 | 安装包 | 界面与安装 |
+| --- | --- | --- |
+| Windows 10 2004 及以上，x64 | [Custos-Windows-x64.zip](https://github.com/BuronicAcid/Custos/releases/download/v0.5.0/Custos-Windows-x64.zip) | WinUI 3。完整解压后运行 `Custos.exe`，保留同目录下的资源和运行库。已包含 .NET 10 与 Windows App SDK，程序未做发布者签名。 |
+| Android 8 及以上，arm64-v8a | [Custos-Android-arm64.apk](https://github.com/BuronicAcid/Custos/releases/download/v0.5.0/Custos-Android-arm64.apk) | Kotlin、Jetpack Compose 和 Material 3。安装签名 APK。手机使用底部导航，宽屏切换到侧栏和双栏布局。 |
+| macOS 14 及以上，Apple Silicon | [Custos-macOS-arm64.zip](https://github.com/BuronicAcid/Custos/releases/download/v0.5.0/Custos-macOS-arm64.zip) | SwiftUI。解压后将 Custos 放进「应用程序」。使用本地签名，未做 Apple 公证。 |
+| iPhone / iPad，iOS 或 iPadOS 18 及以上 | [Custos-iOS.ipa](https://github.com/BuronicAcid/Custos/releases/download/v0.5.0/Custos-iOS.ipa) | SwiftUI。公开 IPA 未签名，需要用自己的证书与描述文件签名安装。iPhone 启动器竖屏，游戏横屏。 |
+
+可用 [SHA256SUMS.txt](https://github.com/BuronicAcid/Custos/releases/download/v0.5.0/SHA256SUMS.txt) 核对下载。更新前请备份自己的存档。更换移动端签名或卸载应用可能影响本机数据。
 
 ## 开始游玩
 
-1. 打开「游戏库」，点「扫码登录 Steam」，用 Steam 令牌扫码并确认。验证通过后点「从 Steam 下载 Balatro」。也可以手动导入自己的游戏文件，Mac 版位于 Balatro.app 的 `Contents/Resources/Balatro.love`，Windows 版支持带附加游戏归档的 `Balatro.exe`。
-2. 选择本地游戏版本，填写名称，创建实例。在「模组」中选择实例，从在线目录、ZIP 或文件夹安装 Mod。
-3. 在「实例」中启动游戏。这里也可以复制、重命名或删除实例，导入原 Steam 档位，查看最近五次运行的清单与日志。导入档位时选择含有 `profile.jkr` 的 `1`、`2` 或 `3` 文件夹，目标档位须为空。
-4. iPhone 新建实例默认使用 Steam 点击操作。在「操作与触感」打开移动拖放即可切换到 Silk Touch。触感遵循实例和游戏内的两个开关，选牌有轻反馈，游戏反馈按强度分三档。
+1. 打开「游戏库」，使用下方的 Steam 流程下载，或导入自己拥有的 `Balatro.love` 或含游戏归档的 `Balatro.exe`。Mac 的文件位于 `Balatro.app/Contents/Resources/Balatro.love`。
+2. 选中游戏版本，填写名称，创建实例。默认提供 Steamodded 和平台适配。下载新版本后，原有实例仍使用创建时的版本。
+3. 在「模组」选择目标实例，通过在线目录、ZIP 或文件夹安装。可先复制实例，在副本里试新组合。
+4. 回到「实例」启动。要导入原有档位，选择带 `profile.jkr` 的 `1`、`2` 或 `3` 文件夹。目标档位须为空。遇到模组报错时查看该实例的运行日志，停用相关模组后再开。
 
-安装包不含 Balatro 游戏文件，构建启动器也不需要原版 IPA。项目图使用 Custos.png，两个 Apple 应用图标都由 [Custos.icon](Assets/Custos.icon) 编译。
+安装包不含 Balatro 游戏、账号或用户存档。Windows 和 Android 的 `custos.love` 只包含 Custos 的两个启动脚本。游戏和第三方模组会执行代码，请只导入可信文件。
 
 ## Steam
 
-Mac 和 iPhone 共用 [Rust 内核](core/src/steam/mod.rs)，通过 [steamwire](Notices/steamwire.txt) 连接 Steam。两端各自登录。首次登录成功后，本机钥匙串会保存凭据，后续可以自动恢复登录。在「游戏库」退出登录可以清除凭据。
+在「游戏库」点「扫码登录 Steam」，用另一台已登录的设备扫描自己刚发起的二维码，在 Steam 中核对请求并确认。看到「已验证」后，点「从 Steam 下载 Balatro」。iPhone 上尝试「在本机 Steam 中确认」时，如果 Steam 要求重新扫码，请改用另一台设备。Custos 保留 Steam 的安全确认流程。
 
-iPhone 首次登录建议用另一台已登录 Steam 的设备，扫描自己在 Custos 中刚发起的登录码，并核对设备名称。「在本机 Steam 中确认」可以打开本机 Steam，但客户端可能要求重新扫描。遇到此提示请改用另一台设备扫码。仅安装 Steam 客户端无法保证同机授权成功。
+- 四端各自登录。Apple 使用钥匙串，Windows 使用当前用户的 DPAPI，Android 使用 Keystore 保护的密钥加密本机会话。正常关闭应用会保留登录记录，「退出登录」清除本机凭据。
+- 通过 [steamwire](Notices/steamwire.txt) 核对本人游戏库、授权票据及公开分支清单，再下载 Steam 的 Mac 内容库中可跨平台使用的 `Balatro.love`。不支持家庭共享许可。下载会校验分块、完整文件和游戏归档，按 SHA-256 入库。
+- 在启动前完成登录与验证，使用从 Steam 下载的版本。手动导入且与已核验的 Steam Mac 版 1.0.1o-FULL 字节完全一致的文件也可识别。离线时仍能玩已经导入的版本。
+- 进入游戏运行循环后才上报游玩状态。桌面端请保持启动器运行，同时开启多个实例只上报一份。移动端离开前台暂停，回来后恢复。Steam 提示其他设备占用时暂停。
+- 退出后刷新许可与时长，查看 Steam 返回的累计分钟数。服务器可能延迟更新。目前不补报离线时长，也没有接入 Steam 云存档或成就。
 
-- 下载需要本人账号持有 Balatro，暂不支持家庭共享许可。Custos 核对游戏库和授权票据，查询公开分支的当前版本，从 Steam 下载 Mac 内容库中的 `Balatro.love`。校验分块、归档与本机重复文件后按 SHA-256 入库。下载新版本后已有实例仍固定原版本。
-- 先登录并完成验证，再启动从 Steam 下载的版本。手动导入且与已核验的 Steam Mac 原件完全匹配的 1.0.1o-FULL 也可同步。登录和下载失败时，已导入的游戏仍可以在本机运行。
-- 游戏进入运行循环后开始上报。Mac 请保持 Custos 进程运行，多实例同时运行只上报一份。iPhone 失去前台时停止上报，回到游戏后恢复。Steam 提示其他设备占用时暂停。退出后可点「刷新游戏许可和时长」查看 Steam 返回的累计分钟数，服务器更新可能有延迟。
-- 当前只同步在线游玩状态，离线时间不补传。未接入 Steam 云存档和成就。
+## 模组与整合包
 
-## Mod 与整合包
+「已安装」与「在线目录」每页最多显示 20 项。搜索会查找所有页中的名称、作者、模组 ID、仓库和类别，切换来源或筛选会回到第一页。点卡片查看说明、来源、版本、依赖和可用操作。图标优先使用可读取的模组图片或目录缩略图，缺图时用名称缩写。依赖需要另行安装。
 
-「模组 → 在线浏览」读取 IMM 使用的 Balatro Mod Index，支持按名称、作者或仓库搜索，安装目录指定的归档。Steamodded 在游戏启动时处理 Mod 的依赖和加载顺序。可以在启动器查看实际安装版本与内容摘要、停用或移除单个 Mod。通过「游戏库 → 本机存储」清理无引用的包及过期运行目录。
+| 在线来源 | 内容 |
+| --- | --- |
+| [Balatro Mod Index 精简索引](https://github.com/frostice482/balatro-mod-index-tiny) | 使用索引指定的下载地址及 [BMI 缩略图](https://github.com/kasimeka/balatro-mod-index)。 |
+| [Thunderstore](https://thunderstore.io/c/balatro/) | 使用 Balatro 分区的包版本、图标和依赖信息。 |
+| [Balatro Mod Ledger](https://github.com/Cheesy-Brik/BaltroModsLedger) | 从社区清单收录 GitHub 项目，下载仓库默认分支，可能包含开发中的内容。 |
 
-「整合包」将当前实例的 Mod 文件、固定版本和启停状态保存为一个 `.custospack`。可以导入、导出、删除整合包，创建独立实例，或将整套组合应用到游戏版本相同的现有实例。应用前会要求确认，原存档保留。跨平台恢复时，Custos 使用目标设备的移动或桌面适配。整合包采用 Custos 格式；IMM 的 `export.tar.gz` 使用另一套清单。
+「全部来源」合并可确认来自同一仓库的条目，单独选择来源可查看各自的版本。目录先显示缓存，超过 12 小时会尝试刷新，也可以手动刷新。一个来源暂时不可用时，其他来源及上次有效数据仍可浏览。
 
-iPhone 可在「实例 → 操作与触感」切换游戏主菜单的退出按钮。退出游戏会回到启动器。
-
-## 构建与验证
-
-Apple Silicon Mac 需要 Xcode、Python 3 和 Rust，构建目标为 macOS 14+ 和 iOS 18+。脚本下载固定版本的引擎、依赖和默认 Mod。iOS 从源码构建 Lovely 0.10.0，链接固定版本的 LuaJIT。
-
-```sh
-rustup target add aarch64-apple-ios aarch64-apple-ios-sim
-python3 scripts/build.py mac
-python3 scripts/build.py ios --team "$CUSTOS_TEAM"
-python3 scripts/build.py sim
-cargo build --locked
-cargo test --locked --lib
-python3 tests/core.py target/debug/custos-core
-python3 tests/management.py target/debug/custos-core
-python3 tests/steam_lifecycle.py
-```
-
-设备签名需要本机开发证书和包含目标设备的描述文件。构建产物写入 `Dist/`。`.build/` 和 `target/` 属于本机构建及验证目录，均排除在 Git 之外。Rust 内核的 [C ABI](core/custos.h) 供原生宿主使用。运行验证见 [验收记录](VALIDATION.md)。
-
-上游项目包括 [LMM LÖVE](https://github.com/WilsontheWolf/lmm-love)、[LMM Apple Dependencies](https://github.com/WilsontheWolf/lmm-love-apple-dependencies)、[Lovely](https://github.com/ethangreen-dev/lovely-injector)、[Steamodded](https://github.com/Steamodded/smods)、[Silk Touch](https://github.com/HuyTheKiller/SilkTouch) 和 [BMI 精简索引](https://github.com/frostice482/balatro-mod-index-tiny)。
-
-完成验证后可运行 `python3 scripts/clean-build.py` 查看可清理的编译目录，加 `--apply` 执行。保留 Dist 安装包、源码、运行日志和测试结果。
+- Mac 支持拖放导入、详情检查器、`⌘F` 搜索、`⌘R` 刷新和 `⌘⌥← / →` 翻页。Windows 支持拖放、`Ctrl+F` 搜索和打开实例存档目录。
+- iPhone 和 Android 默认保留点选操作。按实例开启 Silk Touch 可切换为拖放购买。触感同时受实例开关与游戏设置控制。iPhone 可长按模组或下拉刷新，Android 使用系统文件选择器和系统返回操作。
+- `.custospack` 保存模组内容、版本与启停状态。导入时先准备相同版本的游戏，再创建新实例或确认替换现有实例的普通模组。现有存档保留，平台适配使用目标设备的版本。Apple 端还可以将组合保存在本机整合包列表。IMM 的 `export.tar.gz` 采用另一种格式。
