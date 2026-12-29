@@ -383,6 +383,15 @@ private struct ModTile: View {
     let toggle: (Bool) -> Void
     @Environment(\.dynamicTypeSize) private var textSize
 
+    private var byline: String {
+        [item.author, item.release].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    private var spokenStatus: String {
+        guard let enabled = item.enabled else { return item.sourceLabel }
+        return item.sourceLabel + (enabled ? "，已启用" : "，已停用")
+    }
+
     var body: some View {
         let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) :
             AnyLayout(HStackLayout(spacing: 10))
@@ -392,12 +401,13 @@ private struct ModTile: View {
                     ModThumbnail(item: item, size: online ? 68 : 54)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(item.name).font(.headline).lineLimit(textSize.isAccessibilitySize ? 3 : 1)
-                        Text([item.author, item.release].filter { !$0.isEmpty }.joined(separator: " · "))
+                        Text(byline)
                             .font(.caption).foregroundStyle(.secondary).lineLimit(textSize.isAccessibilitySize ? 2 : 1)
                         if online {
                             HStack(spacing: 6) {
                                 Text(item.sourceLabel).font(.caption2.bold()).foregroundStyle(Palette.accent)
                                     .padding(.horizontal, 6).padding(.vertical, 3).background(Palette.accent.opacity(0.11), in: Capsule())
+                                    .layoutPriority(1)
                                 if item.enabled != nil {
                                     Label("已安装", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                                 } else if let label = item.categories.first { Text(label).foregroundStyle(.secondary) }
@@ -414,6 +424,7 @@ private struct ModTile: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel([item.name,item.author,item.release].filter { !$0.isEmpty }.joined(separator: "，"))
+            .accessibilityValue(spokenStatus)
             .accessibilityHint("查看模组详情")
             .accessibilityIdentifier("modTile-" + item.key)
             if busy {

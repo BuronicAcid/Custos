@@ -308,14 +308,19 @@ final class RuntimeTests: XCTestCase {
         app.launchArguments = ["-CustosRuntimeTests"]
         app.launchEnvironment["CUSTOS_TEST_SAVE_QUIT"] = "1"
         app.launch()
-        for (instance, expected) in [("Custos A", "CUSTOS_QUEUED"), ("Custos A", "CUSTOS_RESUMED"),
-                                     ("Custos B", "CUSTOS_QUEUED"), ("Custos B", "CUSTOS_RESUMED")] {
+        func select(_ instance: String) {
             let picker = app.buttons["instancePicker"]
             XCTAssertTrue(picker.waitForExistence(timeout: 14))
+            if picker.label.contains(instance) { return }
             picker.tap()
             let item = app.buttons[instance].firstMatch
             XCTAssertTrue(item.waitForExistence(timeout: 4))
             item.tap()
+            XCTAssertTrue(picker.label.contains(instance))
+        }
+        for (instance, expected) in [("Custos A", "CUSTOS_QUEUED"), ("Custos A", "CUSTOS_RESUMED"),
+                                     ("Custos B", "CUSTOS_QUEUED"), ("Custos B", "CUSTOS_RESUMED")] {
+            select(instance)
             let launch = app.buttons["launchGame"]
             launch.tap()
             let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: launch)
@@ -323,6 +328,9 @@ final class RuntimeTests: XCTestCase {
             // Let SDL render without repeated accessibility-tree queries.
             Thread.sleep(forTimeInterval: 10)
             XCTAssertTrue(launch.waitForExistence(timeout: 240))
+            // The isolated library never persists the user's selection. A
+            // freshly recreated launcher defaults to the first UUID.
+            select(instance)
             app.buttons["查看运行日志"].tap()
             let marker = NSPredicate(format: "label CONTAINS %@", expected)
             XCTAssertTrue(app.staticTexts.matching(marker).firstMatch.waitForExistence(timeout: 8))
