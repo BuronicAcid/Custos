@@ -24,7 +24,7 @@ public sealed partial class MainWindow : Window
     private JsonObject[] Instances => catalog.Rows("instances");
     private JsonObject[] Games => catalog.Rows("games");
     private string selected = "";
-    private JsonObject? Current => Instances.FirstOrDefault(x => x.Text("id") == selected);
+    private new JsonObject? Current => Instances.FirstOrDefault(x => x.Text("id") == selected);
     private string page = "home";
     private bool loaded, working, closed, wide;
     private readonly HashSet<string> running = new();

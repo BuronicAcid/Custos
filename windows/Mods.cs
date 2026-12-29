@@ -89,7 +89,7 @@ public sealed partial class MainWindow
         reading = true;
         ShowProgress();
         Tiles.IsEnabled = false;
-        Pager.IsEnabled = false;
+        Previous.IsEnabled = Next.IsEnabled = PageNumber.IsEnabled = false;
         try
         {
             if (debounce) await Task.Delay(180, token);
@@ -110,8 +110,6 @@ public sealed partial class MainWindow
             Pager.Visibility = pages > 1 ? Visibility.Visible : Visibility.Collapsed;
             PageNumber.ItemsSource = Enumerable.Range(1, pages).Select(n => $"{n} / {pages}").ToArray();
             PageNumber.SelectedIndex = modPage - 1;
-            Previous.IsEnabled = modPage > 1;
-            Next.IsEnabled = modPage < pages;
             settingControls = false;
             ResizeTiles();
             foreach (var tile in tiles) _ = LoadIcon(tile, token);
@@ -130,7 +128,9 @@ public sealed partial class MainWindow
                 settingControls = false;
                 reading = false;
                 Tiles.IsEnabled = true;
-                Pager.IsEnabled = true;
+                PageNumber.IsEnabled = true;
+                Previous.IsEnabled = modPage > 1;
+                Next.IsEnabled = modPage < results.Number("pages", 1);
                 ShowProgress();
             }
         }

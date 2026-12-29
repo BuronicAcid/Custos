@@ -43,7 +43,7 @@ public sealed partial class MainWindow
         return row;
     }
 
-    private void Pair(UIElement first, UIElement second, double ratio = 1)
+    private void Pair(FrameworkElement first, FrameworkElement second, double ratio = 1)
     {
         if (!wide) { Body.Children.Add(first); Body.Children.Add(second); return; }
         var grid = new Grid { ColumnSpacing = 16 };
