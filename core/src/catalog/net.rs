@@ -73,13 +73,24 @@ pub(super) fn icon_url(value: &str) -> bool {
     })
 }
 
+enum Payload {
+    Index,
+    Icon,
+    Archive,
+}
+
 // The synchronous ABI is called from host worker queues. Keep HTTP work out
 // of the library/Steam mutexes and share connections across scrolling rows.
-fn fetch(url: &str, limit: u64, timeout: Duration, mut sink: impl Write) -> Result<u16> {
+fn fetch(url: &str, payload: Payload, timeout: Duration, mut sink: impl Write) -> Result<u16> {
     static RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
     static HTTP: OnceLock<Client> = OnceLock::new();
     let u = Url::parse(url)?;
     ensure!(allowed(&u), "模组链接不受支持");
+    let limit = match payload {
+        Payload::Index => 16 * 1024 * 1024,
+        Payload::Icon => 5 * 1024 * 1024,
+        Payload::Archive => 512 * 1024 * 1024,
+    };
     if RT.get().is_none() {
         let rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
@@ -105,11 +116,15 @@ fn fetch(url: &str, limit: u64, timeout: Duration, mut sink: impl Write) -> Resu
                 .context("无法初始化目录服务")?;
             let _ = HTTP.set(c);
         }
-        let mut response = HTTP
-            .get()
-            .unwrap()
-            .get(u)
-            .timeout(timeout)
+        // Thunderstore returns every version of every package. Ask for
+        // compression on plain indexes only. The parser bounds the decoded
+        // body independently. The BMI mirror already serves a gzip file.
+        let gzip = matches!(payload, Payload::Index) && !u.path().ends_with(".gz");
+        let mut request = HTTP.get().unwrap().get(u).timeout(timeout);
+        if gzip {
+            request = request.header(reqwest::header::ACCEPT_ENCODING, "gzip");
+        }
+        let mut response = request
             .send()
             .await
             .map_err(|_| Interrupted("连接模组源失败，请检查网络"))?;
@@ -162,7 +177,7 @@ fn small_read(
 
 pub(super) fn index(url: &str) -> Result<Vec<u8>> {
     let (code, data) = small_read(Duration::from_secs(40), |timeout, data| {
-        fetch(url, 16 * 1024 * 1024, timeout, data)
+        fetch(url, Payload::Index, timeout, data)
     })?;
     ensure!(code == 200, "模组源暂不可用（HTTP {code}）");
     Ok(data)
@@ -173,7 +188,7 @@ pub(super) fn archive(url: &str, path: &Path) -> Result<()> {
     let file = fs::File::create(path)?;
     let code = fetch(
         url,
-        512 * 1024 * 1024,
+        Payload::Archive,
         Duration::from_secs(300),
         std::io::BufWriter::new(&file),
     )?;
@@ -206,7 +221,7 @@ pub(super) fn icon(root: &Path, url: &str) -> Result<Option<PathBuf>> {
     }
     fs::create_dir_all(&cache)?;
     let result = small_read(Duration::from_secs(15), |timeout, bytes| {
-        fetch(url, 5 * 1024 * 1024, timeout, bytes)
+        fetch(url, Payload::Icon, timeout, bytes)
     });
     if !matches!(result, Ok((200, _))) && path.is_file() {
         return Ok(Some(path));

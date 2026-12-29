@@ -14,9 +14,24 @@ fn sample(count: usize) -> Vec<u8> {
             })
         })
         .collect();
+    gzip(&serde_json::to_vec(&rows).unwrap())
+}
+
+fn gzip(bytes: &[u8]) -> Vec<u8> {
     let mut enc = flate2::write::GzEncoder::new(vec![], flate2::Compression::fast());
-    enc.write_all(&serde_json::to_vec(&rows).unwrap()).unwrap();
+    enc.write_all(bytes).unwrap();
     enc.finish().unwrap()
+}
+
+#[test]
+fn compressed_text_index_has_the_same_entries_and_rejects_truncation() {
+    let bytes = b"1. **[Example](https://github.com/Maker/Example)** - example";
+    let mut encoded = gzip(bytes);
+    let plain = providers::parse("ledger", bytes).unwrap();
+    let compressed = providers::parse("ledger", &encoded).unwrap();
+    assert_eq!(compressed[0].key, plain[0].key);
+    encoded.pop();
+    assert!(providers::parse("ledger", &encoded).is_err());
 }
 #[test]
 fn bounded_page_and_search_all_sources_without_duplication() {
@@ -99,10 +114,9 @@ fn thunderstore_keeps_mod_versions_dependencies_and_filters_tools() {
     input.push(a);
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    assert_eq!(
-        save(root, "thunderstore", &serde_json::to_vec(&input).unwrap()).unwrap(),
-        1
-    );
+    let bytes = serde_json::to_vec(&input).unwrap();
+    assert_eq!(save(root, "thunderstore", &bytes).unwrap(), 1);
+    assert_eq!(save(root, "thunderstore", &gzip(&bytes)).unwrap(), 1);
     let data = page(root, &json!({"online":true})).unwrap();
     let row = &data["items"][0];
     assert_eq!(row["version"], "2.1.0");
