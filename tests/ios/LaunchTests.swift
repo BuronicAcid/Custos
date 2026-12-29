@@ -189,6 +189,7 @@ final class LaunchTests: XCTestCase {
     func testResumeA() { runGame("Custos A") }
     func testResumeB() { runGame("Custos B") }
 }
+#if targetEnvironment(simulator)
 // Uses the isolated library seeded by tests/catalog_live.py, never the user's account.
 final class ModTests: XCTestCase {
     let app = XCUIApplication(bundleIdentifier: "com.bernic.custos")
@@ -198,6 +199,33 @@ final class ModTests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    // Measure one actual user scroll per page. Exclude page switches and
+    // accessibility queries from the measured interval.
+    func testCatalogScrolling() {
+        continueAfterFailure = false
+        app.launchArguments = ["-CustosModTests", "-CustosScrollProbe"]
+        app.launch()
+        let online = app.segmentedControls.buttons["在线目录"]
+        XCTAssertTrue(online.waitForExistence(timeout: 10))
+        online.tap()
+        let next = app.buttons["nextPage"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        let options = XCTMeasureOptions()
+        options.iterationCount = 5
+        options.invocationOptions = [.manuallyStart, .manuallyStop]
+        measure(metrics: [XCTOSSignpostMetric.scrollingAndDecelerationMetric], options: options) {
+            XCTAssertTrue(next.isEnabled)
+            startMeasuring()
+            app.swipeUp()
+            stopMeasuring()
+            // XCTest may return while the view is still decelerating.
+            // Keep the page change outside that scroll phase.
+            Thread.sleep(forTimeInterval: 3.5)
+            next.tap()
+            XCTAssertTrue(app.textFields["modSearch"].isHittable)
+        }
     }
 
     func testModBrowser() throws {
@@ -251,7 +279,6 @@ final class ModTests: XCTestCase {
         capture("thunderstore")
     }
 }
-#if targetEnvironment(simulator)
 final class RuntimeTests: XCTestCase {
     // Seed Custos-RuntimeTests with tests/fixtures.py. Never enters a Steam session.
     func testSaveAndQuit() {

@@ -111,6 +111,13 @@ struct ModManager: View {
                 .frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
+            #if os(iOS) && targetEnvironment(simulator)
+            .onScrollPhaseChange { _, phase in
+                if Library.catalogTest && ProcessInfo.processInfo.arguments.contains("-CustosScrollProbe") {
+                    CatalogScrollProbe.shared.update(phase)
+                }
+            }
+            #endif
             #if os(iOS)
             .refreshable {
                 if browser.online { await browser.refresh(results.sources)?.value }
