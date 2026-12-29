@@ -119,7 +119,10 @@ class LauncherTest {
         visible("模组详情")
         compose.onNodeWithContentDescription("关闭").performClick()
         compose.onNode(hasSetTextAction()).performTextInput("Card 43")
-        visible("Card 43").assertExists()
+        // The search field immediately echoes the query. Wait for an enabled result.
+        val card = hasText("Card 43") and hasClickAction() and isEnabled() and !hasSetTextAction()
+        compose.waitUntil(15000) { compose.onAllNodes(card).fetchSemanticsNodes().size == 1 }
+        compose.onNode(card).assertExists()
         compose.onNodeWithText("Card 21").assertDoesNotExist()
     }
 
@@ -169,14 +172,40 @@ class LauncherTest {
         runBlocking {
             val sources = listOf("bmi", "thunderstore", "ledger")
             for (source in sources) {
-                core.call("catalog_refresh", "source" to source)
+                try { core.call("catalog_refresh", "source" to source) }
+                catch (failure: Exception) { throw AssertionError("Refreshing $source", failure) }
                 val page = core.obj("catalog_page", "source" to source, "online" to true)
                 assertTrue(source, page.getInt("total") > 0)
             }
             val row = core.obj("catalog_page", "source" to "bmi", "online" to true,
                 "query" to "Fickle Fox").rows("items").first { it.s("name") == "Fickle Fox" }
-            val icon = core.call("catalog_icon", "url" to row.s("icon")) as String
+            val icon = try { core.call("catalog_icon", "url" to row.s("icon")) as String }
+            catch (failure: Exception) { throw AssertionError("Fetching BMI thumbnail", failure) }
             assertTrue(File(icon).isFile)
+        }
+    }
+
+    @Test fun anonymousSteamHandshake() {
+        Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("custosSteam") == "1")
+        // The debug fixture has no credential store. Neither render nor log
+        // the challenge, and close this session before another test starts.
+        runBlocking {
+            core.obj("steam_login")
+            try {
+                val deadline = SystemClock.elapsedRealtime() + 55000
+                while (true) {
+                    val state = core.obj("steam_status")
+                    if (state.s("phase") == "qr") {
+                        assertTrue("Unexpected challenge format", state.s("qr").startsWith("https://s.team/q/"))
+                        break
+                    }
+                    check(state.s("phase") != "error") { "Steam connection failed" }
+                    check(SystemClock.elapsedRealtime() < deadline) { "Steam handshake timed out" }
+                    kotlinx.coroutines.delay(250)
+                }
+            } finally {
+                core.obj("steam_logout")
+            }
         }
     }
 }

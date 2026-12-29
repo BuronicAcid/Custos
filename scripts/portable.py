@@ -107,6 +107,11 @@ def cargo(src, target, package, work):
     if target == "aarch64-linux-android":
         key = "CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS"
         env[key] = env.get(key, "") + " -C link-arg=-Wl,-z,max-page-size=16384"
+    elif target == "x86_64-pc-windows-msvc":
+        # The standalone launcher and its LÖVE child load different Rust
+        # DLLs. Neither may rely on a developer machine's VCRUNTIME140.dll.
+        key = "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS"
+        env[key] = env.get(key, "") + " -C target-feature=+crt-static"
     subprocess.run(args, cwd=src, check=True, env=env)
     return work / target / "release"
 

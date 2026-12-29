@@ -11,9 +11,21 @@ public sealed partial class MainWindow
     {
         async Task ReadTestMods()
         {
-            // Navigation and TextChanged can replace this request after it starts.
+            // Drain queued TextChanged and SelectionChanged events before the next assertion.
+            Task DrainEvents()
+            {
+                var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                if (!DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => ready.SetResult()))
+                    throw new InvalidOperationException("UI dispatcher closed");
+                return ready.Task;
+            }
+            await DrainEvents();
             await ReadMods();
-            while (reading) await Task.Delay(10);
+            do
+            {
+                while (reading) await Task.Delay(10);
+                await DrainEvents();
+            } while (reading);
         }
 
         var report = Path.Combine(Path.GetTempPath(), $"Custos-{Environment.ProcessId}.test");

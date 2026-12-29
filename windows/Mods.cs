@@ -48,7 +48,7 @@ public sealed class ModTile : INotifyPropertyChanged
 public sealed partial class MainWindow
 {
     private bool online, reading, refreshing, settingControls;
-    private string provider = "all", filter = "all";
+    private string provider = "all", filter = "all", requestedQuery = "";
     private int modPage = 1;
     private JsonObject results = new();
     private CancellationTokenSource? pageWork;
@@ -86,6 +86,7 @@ public sealed partial class MainWindow
         var current = new CancellationTokenSource();
         pageWork = current;
         var token = current.Token;
+        var query = requestedQuery = Search.Text.Trim();
         reading = true;
         ShowProgress();
         Tiles.IsEnabled = false;
@@ -93,7 +94,7 @@ public sealed partial class MainWindow
         try
         {
             if (debounce) await Task.Delay(180, token);
-            var result = await core.Object("catalog_page", ("online", online), ("query", Search.Text.Trim()),
+            var result = await core.Object("catalog_page", ("online", online), ("query", query),
                 ("source", online ? provider : "all"), ("filter", online ? "all" : filter),
                 ("instance", selected), ("page", modPage), ("perPage", 20));
             token.ThrowIfCancellationRequested();
@@ -204,13 +205,13 @@ public sealed partial class MainWindow
     {
         if (!loaded || settingControls || ModInstance.SelectedIndex < 0) return;
         var instances = Instances;
-        if (ModInstance.SelectedIndex < instances.Length)
+        if (ModInstance.SelectedIndex < instances.Length && instances[ModInstance.SelectedIndex].Text("id") != selected)
             await Guard(() => SelectInstance(instances[ModInstance.SelectedIndex].Text("id")));
     }
 
     private void ScopeChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
-        if (!loaded || settingControls) return;
+        if (!loaded || settingControls || online == (sender.SelectedItem == Online)) return;
         online = sender.SelectedItem == Online;
         settingControls = true;
         Search.Text = "";
@@ -219,13 +220,16 @@ public sealed partial class MainWindow
     }
     private void SearchChanged(object sender, TextChangedEventArgs e)
     {
-        if (!loaded || settingControls) return;
+        // WinUI can dispatch TextChanged for a programmatic reset after the
+        // first page has arrived. A delayed echo must not undo a page jump.
+        if (!loaded || settingControls || Search.Text.Trim() == requestedQuery) return;
         modPage = 1;
         _ = ReadMods(Search.Text.Length > 0);
     }
     private void FilterChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!loaded || settingControls || Source.SelectedIndex < 0) return;
+        if (online ? provider == Providers[Source.SelectedIndex] : filter == Filters[Source.SelectedIndex]) return;
         if (online) provider = Providers[Source.SelectedIndex];
         else filter = Filters[Source.SelectedIndex];
         modPage = 1;
@@ -236,7 +240,7 @@ public sealed partial class MainWindow
     private void GoNext(object sender, RoutedEventArgs e) { modPage++; _ = ReadMods(); }
     private void GoPage(object sender, SelectionChangedEventArgs e)
     {
-        if (!loaded || settingControls || PageNumber.SelectedIndex < 0) return;
+        if (!loaded || settingControls || PageNumber.SelectedIndex < 0 || PageNumber.SelectedIndex + 1 == modPage) return;
         modPage = PageNumber.SelectedIndex + 1;
         _ = ReadMods();
     }
