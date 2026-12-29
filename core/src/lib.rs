@@ -239,6 +239,55 @@ fn library_lock(root: &Path) -> Result<fs::File> {
 
 pub fn request(root: &Path, q: &Value) -> Result<Value> {
     let op = field(q, "op")?;
+    #[cfg(target_os = "android")]
+    if op == "launch" {
+        // Android may remove :game from ActivityManager before its file
+        // descriptors close. Retry off the UI thread, outside the library
+        // lock, and re-read the manifest on each attempt.
+        return retry_launch(|| request_once(root, q, op));
+    }
+    request_once(root, q, op)
+}
+
+#[derive(Debug)]
+struct ActiveInstance;
+
+impl std::fmt::Display for ActiveInstance {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("instance is currently running")
+    }
+}
+
+fn lock_inactive(file: &fs::File) -> Result<()> {
+    if let Err(error) = file.try_lock_exclusive() {
+        if error.kind() == std::io::ErrorKind::WouldBlock
+            || error.raw_os_error() == fs2::lock_contended_error().raw_os_error()
+        {
+            return Err(error).context(ActiveInstance);
+        }
+        return Err(error).context("cannot lock instance");
+    }
+    Ok(())
+}
+
+#[cfg(any(target_os = "android", test))]
+fn retry_launch<T>(mut launch: impl FnMut() -> Result<T>) -> Result<T> {
+    use std::time::Duration;
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    loop {
+        let error = match launch() {
+            Ok(value) => return Ok(value),
+            Err(error) => error,
+        };
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        if !error.is::<ActiveInstance>() || remaining.is_zero() {
+            return Err(error);
+        }
+        std::thread::sleep(remaining.min(Duration::from_millis(60)));
+    }
+}
+
+fn request_once(root: &Path, q: &Value, op: &str) -> Result<Value> {
     if op.starts_with("steam_") {
         return steam::request(root, op, q);
     }
@@ -360,8 +409,7 @@ pub fn request(root: &Path, q: &Value) -> Result<Value> {
                 .truncate(false)
                 .write(true)
                 .open(dir.join(".active"))?;
-            lock.try_lock_exclusive()
-                .context("instance is currently running")?;
+            lock_inactive(&lock)?;
             Some(lock)
         }
         _ => None,
@@ -529,5 +577,57 @@ pub unsafe extern "C" fn custos_request(root: *const c_char, query: *const c_cha
 pub unsafe extern "C" fn custos_free(p: *mut c_char) {
     if !p.is_null() {
         drop(CString::from_raw(p))
+    }
+}
+
+#[cfg(test)]
+mod relaunch_tests {
+    use super::*;
+
+    #[test]
+    fn waits_for_the_exiting_game_without_bypassing_its_lock() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join(".active");
+        let mut child = Some(fs::File::create(&path).unwrap());
+        lock_inactive(child.as_ref().unwrap()).unwrap();
+        let mut calls = 0;
+        let held = retry_launch(|| {
+            calls += 1;
+            let file = fs::OpenOptions::new().write(true).open(&path)?;
+            if calls == 2 {
+                drop(child.take());
+            }
+            lock_inactive(&file)?;
+            Ok(file)
+        })
+        .unwrap();
+        assert_eq!(calls, 2);
+        let other = fs::OpenOptions::new().write(true).open(path).unwrap();
+        assert!(lock_inactive(&other).unwrap_err().is::<ActiveInstance>());
+        drop(held);
+        lock_inactive(&other).unwrap();
+    }
+
+    #[test]
+    fn a_live_game_keeps_its_lock_after_the_grace_period() {
+        let original = tempfile::NamedTempFile::new().unwrap();
+        lock_inactive(original.as_file()).unwrap();
+        let next = original.reopen().unwrap();
+        let start = std::time::Instant::now();
+        let error = retry_launch(|| lock_inactive(&next)).unwrap_err();
+        assert!(error.is::<ActiveInstance>());
+        assert!(start.elapsed() >= std::time::Duration::from_secs(2));
+        assert!(lock_inactive(&next).is_err());
+    }
+
+    #[test]
+    fn never_retries_other_failures() {
+        let mut calls = 0;
+        let result: Result<()> = retry_launch(|| {
+            calls += 1;
+            bail!("an unrelated failure")
+        });
+        assert!(result.is_err());
+        assert_eq!(calls, 1);
     }
 }

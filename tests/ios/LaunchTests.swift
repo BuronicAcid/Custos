@@ -228,6 +228,27 @@ final class ModTests: XCTestCase {
         }
     }
 
+    func testPageDuringDeceleration() {
+        continueAfterFailure = false
+        app.launchArguments = ["-CustosModTests", "-CustosScrollProbe"]
+        app.launch()
+        let online = app.segmentedControls.buttons["在线目录"]
+        XCTAssertTrue(online.waitForExistence(timeout: 10))
+        online.tap()
+        let next = app.buttons["nextPage"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        let hit = next.frame
+        let touch = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: hit.midX, dy: hit.midY))
+        for page in 2...7 {
+            app.swipeUp()
+            touch.tap()
+            let label = app.buttons["pageNumber"].label
+            XCTAssertTrue(label.hasPrefix("\(page) /"), "Unexpected page \(label)")
+            XCTAssertTrue(app.textFields["modSearch"].isHittable)
+        }
+    }
+
     func testModBrowser() throws {
         continueAfterFailure = false
         app.launchArguments = ["-CustosModTests"]
