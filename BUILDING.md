@@ -64,8 +64,8 @@ gradle -p android assembleDebug assembleDebugAndroidTest
 $app = @(Get-ChildItem android\build\outputs\apk\debug\*.apk)
 $test = @(Get-ChildItem android\build\outputs\apk\androidTest\debug\*.apk)
 if ($app.Count -ne 1 -or $test.Count -ne 1) { throw 'Expected a debug APK and its instrumentation APK' }
-adb -s $Serial install -r $app[0].FullName
-adb -s $Serial install -r $test[0].FullName
+adb -s $Serial install -r ($app[0].FullName)
+adb -s $Serial install -r ($test[0].FullName)
 adb -s $Serial shell am instrument -w -e custosOnline 1 -e custosSteam 1 com.bernic.custos.debug.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
