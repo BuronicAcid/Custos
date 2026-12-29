@@ -1,5 +1,6 @@
 package com.bernic.custos
 
+import android.app.ActivityManager
 import android.content.Intent
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
@@ -145,15 +146,19 @@ class LauncherTest {
             compose.runOnUiThread {
                 activity.startActivity(Intent(activity, PlayActivity::class.java).putExtra("plan", plan.toString()))
             }
+            // The launcher may regain focus before :game releases its Rust lock.
+            val manager = activity.getSystemService(ActivityManager::class.java)
+            val gameProcess = activity.packageName + ":game"
+            fun gameExited() = manager.runningAppProcesses?.none { it.processName == gameProcess } == true
             val deadline = SystemClock.elapsedRealtime() + 45000
             var sawFrame = false
             while (SystemClock.elapsedRealtime() < deadline) {
                 sawFrame = sawFrame || alive.isFile
-                if (sawFrame && !alive.exists() && activity.hasWindowFocus()) break
+                if (sawFrame && !alive.exists() && activity.hasWindowFocus() && gameExited()) break
                 SystemClock.sleep(80)
             }
             val details = if (log.isFile) log.readText().takeLast(1400) else "no runtime log"
-            assertTrue(details, sawFrame && !alive.exists())
+            assertTrue(details, sawFrame && !alive.exists() && gameExited())
             assertEquals(details, (n + 1).toString(), marker.readText())
             assertTrue(details, log.readText().contains("Custos: runtime initialized"))
         }

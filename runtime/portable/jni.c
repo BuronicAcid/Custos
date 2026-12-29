@@ -34,3 +34,15 @@ JNIEXPORT jbyteArray JNICALL Java_com_bernic_custos_Core_invoke(
     custos_free(result);
     return value;
 }
+
+// Set the environment in the same ABI as LuaJIT, including on NativeBridge.
+JNIEXPORT jboolean JNICALL Java_com_bernic_custos_PlayActivity_setGameEnv(
+        JNIEnv *env, jobject receiver, jbyteArray key, jbyteArray value) {
+    (void)receiver;
+    char *name = copy_bytes(env, key);
+    char *text = name ? copy_bytes(env, value) : NULL;
+    int ok = text && setenv(name, text, 1) == 0;
+    free(text);
+    free(name);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}

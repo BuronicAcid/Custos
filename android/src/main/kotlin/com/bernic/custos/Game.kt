@@ -12,7 +12,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.os.Process
-import android.system.Os
 import java.io.File
 import kotlinx.coroutines.*
 import org.json.JSONObject
@@ -21,6 +20,8 @@ import org.love2d.android.GameActivity
 // The launcher's Steam session stays in its original process. LÖVE, LuaJIT
 // and the active-instance lock live only for the lifetime of :game.
 class PlayActivity : GameActivity() {
+    private external fun setGameEnv(name: ByteArray, value: ByteArray): Boolean
+
     private val link = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) = Unit
         override fun onServiceDisconnected(name: ComponentName?) = Unit
@@ -46,7 +47,11 @@ class PlayActivity : GameActivity() {
             "CUSTOS_PHYSFS" to "liblove.so",
             "CUSTOS_LUA" to "liblove.so"
         )
-        env.forEach { (name, value) -> Os.setenv(name, value, true) }
+        System.loadLibrary("custos_core")
+        System.loadLibrary("custos_jni")
+        env.forEach { (name, value) ->
+            check(setGameEnv(name.toByteArray(), value.toByteArray())) { "Cannot set $name" }
+        }
         val service = Intent(this, GameConnection::class.java)
             .putExtra("id", instance.getString("id")).putExtra("game", instance.getString("game"))
             .putExtra("dir", dir.path).putExtra("pid", Process.myPid())
