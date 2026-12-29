@@ -11,13 +11,16 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
-internal class LibraryModel(application: Application) : AndroidViewModel(application) {
-    val core = Core(application)
+internal class LibraryModel(
+    application: Application, val core: Core, restoreSession: Boolean
+) : AndroidViewModel(application) {
+    constructor(application: Application) : this(application, Core(application), true)
+
     private val vault = SteamVault(application)
-    private val prefs = application.getSharedPreferences("library", 0)
+    private val prefs = if (restoreSession) application.getSharedPreferences("library", 0) else null
     var catalog by mutableStateOf(JSONObject())
         private set
-    var selectedId by mutableStateOf(prefs.getString("selected", "") ?: "")
+    var selectedId by mutableStateOf(prefs?.getString("selected", "") ?: "")
         private set
     val current get() = instances.firstOrNull { it.s("id") == selectedId }
     val games get() = catalog.rows("games")
@@ -60,7 +63,7 @@ internal class LibraryModel(application: Application) : AndroidViewModel(applica
             core.prepare()
             reload()
         }
-        viewModelScope.launch {
+        if (restoreSession) viewModelScope.launch {
             runCatching {
                 val saved = withContext(Dispatchers.IO) { vault.read() }
                 if (saved != null) updateSteam("restore", saved)
@@ -106,7 +109,7 @@ internal class LibraryModel(application: Application) : AndroidViewModel(applica
 
     fun select(id: String) {
         selectedId = id
-        prefs.edit().putString("selected", id).apply()
+        prefs?.edit()?.putString("selected", id)?.apply()
         details = null
         readPage(1)
     }

@@ -9,6 +9,7 @@ val runtime = file(providers.gradleProperty("custosRuntime").getOrElse("../.buil
 android {
     namespace = "com.bernic.custos"
     compileSdk = 36
+    buildToolsVersion = "36.0.0"
     defaultConfig {
         applicationId = "com.bernic.custos"
         minSdk = 26
