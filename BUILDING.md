@@ -85,6 +85,27 @@ python3 tests/steam_lifecycle.py
 
 设备开发签名需要本机证书和适用于 `com.bernic.custos` 的开发描述文件。开发包用 `python3 scripts/build.py ios --team "$CUSTOS_TEAM" --dist Dist/device` 单独生成，不要公开分发开发描述文件。
 
+### iOS TestFlight
+
+使用已登录 Apple 开发者账号的 Xcode，将 `CUSTOS_TEAM` 设置为对应团队 ID。App Store Connect 中的应用记录需对应 `com.bernic.custos`。下列命令直接从源码归档，Xcode 在签名前编译图标并打包启动画面、预设、许可和隐私清单。输出目录与 GitHub 的未签名 IPA 分开。请为每次归档选择一个尚不存在的路径。
+
+```sh
+archive=Dist/TestFlight/Custos-0.5.0-7.xcarchive
+python3 scripts/build.py ios --archive "$archive" --team "$CUSTOS_TEAM" --allow-provisioning-updates
+python3 scripts/testflight.py "$archive"
+```
+
+第一条构建命令允许 Xcode 管理签名资源。已有可用开发描述文件时可省略 `--allow-provisioning-updates`。本地检查会核对签名、应用标识、版本、设备、符号、隐私清单、图标、预设和归档内容。保留原始归档及 dSYM 供崩溃分析。
+
+以下两条命令单独执行。先运行 `--validate`，Apple 完成在线验证后再按需执行 `--upload`。两个操作都使用 Xcode 自动管理发行签名，保持构建号不变。
+
+```sh
+python3 scripts/testflight.py "$archive" --validate
+python3 scripts/testflight.py "$archive" --upload
+```
+
+上传前检查现有测试组的自动分发设置。上传后在 App Store Connect 的 TestFlight 页面查看「构建版本上传」的处理结果和具体构建状态。脚本不会创建测试组、邀请测试员或提交审核。若有出口合规提示，按应用实际使用的加密方式和发行范围填写。Steam 内容处理使用 Rust 加密库，不能只根据 HTTPS 使用系统接口作答。
+
 ### 模拟器模组回归
 
 先安装 XcodeGen，启动指定的测试模拟器并设置 `UDID`。联网测试需要一个全新的测试库目录，若已有同名测试库可移走留存。不要覆盖正常的 `Custos` 数据目录。

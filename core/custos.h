@@ -1,4 +1,5 @@
-#pragma once
+#ifndef CUSTOS_CORE_H
+#define CUSTOS_CORE_H
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -9,3 +10,4 @@ void custos_free(char *response);
 #ifdef __cplusplus
 }
 #endif
+#endif /* CUSTOS_CORE_H */

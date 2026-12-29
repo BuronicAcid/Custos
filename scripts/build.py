@@ -12,6 +12,7 @@ import tarfile
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
+version, build_number = "0.5.0", "7"
 build = Path(os.environ.get("CUSTOS_BUILD_DIR", root / ".build")).resolve()
 build.mkdir(exist_ok=True)
 os.environ["PATH"] += os.pathsep + str(Path.home() / ".cargo/bin")
@@ -36,9 +37,24 @@ args = argparse.ArgumentParser()
 args.add_argument("platform", choices=["mac", "ios", "sim"])
 args.add_argument("--team", help="Sign the device app with this development team")
 args.add_argument("--dist", type=Path, default=root/"Dist", help="Directory for packaged releases")
+args.add_argument("--archive", type=Path, help="Create an iOS .xcarchive instead of a standalone IPA")
+args.add_argument("--allow-provisioning-updates", action="store_true",
+                  help="Let Xcode manage signing assets for a signed iOS archive")
 opt = args.parse_args()
+if opt.archive:
+    opt.archive = opt.archive.resolve()
+    if opt.platform != "ios" or opt.archive.suffix != ".xcarchive":
+        args.error("--archive requires ios and an .xcarchive output path")
+    if opt.archive.exists():
+        args.error("Archive already exists, specify a new path")
+if opt.allow_provisioning_updates and not (opt.archive and opt.team):
+    args.error("--allow-provisioning-updates requires --archive and --team")
 sdk = {"mac":"macosx","ios":"iphoneos","sim":"iphonesimulator"}[opt.platform]
 triple = {"mac":"aarch64-apple-darwin","ios":"aarch64-apple-ios","sim":"aarch64-apple-ios-sim"}[opt.platform]
+# Cargo's C dependencies (notably Lovely's zstd) run before xcodebuild.
+# Without an explicit minimum they can inherit the installed iOS SDK version.
+if opt.platform != "mac":
+    os.environ["IPHONEOS_DEPLOYMENT_TARGET"] = "18.0"
 # Cargo records absolute panic locations even in optimized binaries. Use
 # encoded flags so a checkout (or Cargo home) with spaces stays one argument.
 if opt.platform != "sim":
@@ -99,6 +115,39 @@ original = run("git","-C",love,"show","HEAD:platform/xcode/love.xcodeproj/projec
 manifest = json.loads(run("plutil","-convert","json","-o","-","--","-",input=original,stdout=subprocess.PIPE).stdout)
 objs = manifest["objects"]
 ios = next(o for o in objs.values() if o.get("isa")=="PBXNativeTarget" and o["name"]=="love-ios")
+
+def install_resources(directory):
+    presets = directory/"Presets"
+    presets.mkdir(parents=True)
+    def preset(name, repo, rev):
+        src = checkout(name, repo, rev)
+        shutil.copytree(src, presets/name, ignore=shutil.ignore_patterns(".git", ".github"))
+    preset("Steamodded","https://github.com/Steamodded/smods","af0fdb1eb2c9e191262c128bc88bbc4da991e12d")
+    if opt.platform != "mac":
+        preset("SilkTouch","https://github.com/HuyTheKiller/SilkTouch","a8fbd9c9c9abe16e4aea0f83e04f0d837ff4a333")
+    shutil.copytree(root/"runtime"/("Desktop" if opt.platform=="mac" else "Mobile"),presets/"CustosPlatform")
+    run("sips", "-Z", "256", root/"Assets/Custos.png", "--out", directory/"CustosBadge.png")
+    shutil.copytree(root/"Notices", directory/"Notices", ignore=shutil.ignore_patterns("Android", "Windows"))
+    shutil.copyfile(love/"license.txt", directory/"Notices/LOVE.txt")
+    shutil.copyfile(root/"apple/PrivacyInfo.xcprivacy", directory/"PrivacyInfo.xcprivacy")
+
+if opt.archive:
+    # Supply the resources before Xcode archives and signs. Never repackage
+    # or modify an already signed device app or a public release artifact.
+    inputs = tempfile.TemporaryDirectory(dir=build, prefix="archive-inputs-")
+    stage = Path(inputs.name)
+    install_resources(stage)
+    phase = next(objs[k] for k in ios["buildPhases"] if objs[k]["isa"] == "PBXResourcesBuildPhase")
+    phase["files"] = [k for k in phase["files"]
+                      if objs[objs[k]["fileRef"]]["path"] != "Images.xcassets"]
+    for f, kind in [(root/"Assets/Custos.icon", "folder.iconcomposer.icon"),
+                    (stage/"Presets", "folder"), (stage/"Notices", "folder"),
+                    (stage/"CustosBadge.png", "image.png"),
+                    (stage/"PrivacyInfo.xcprivacy", "text.xml")]:
+        key = hashlib.sha256(f.name.encode()).hexdigest()[:23].upper()
+        objs[key+"0"] = dict(isa="PBXFileReference", lastKnownFileType=kind, path=str(f), sourceTree="<absolute>")
+        objs[key+"1"] = dict(isa="PBXBuildFile", fileRef=key+"0")
+        phase["files"].append(key+"1")
 sources = next(objs[k] for k in ios["buildPhases"] if objs[k]["isa"]=="PBXSourcesBuildPhase")
 for f in sorted((root/"apple").glob("*.swift")):
     if f.name == "Mac.swift": continue
@@ -111,6 +160,15 @@ for k in objs[ios["buildConfigurationList"]]["buildConfigurations"]:
     settings.update(PRODUCT_NAME="Custos", PRODUCT_BUNDLE_IDENTIFIER="com.bernic.custos",
                     SWIFT_VERSION="5.0", SWIFT_OBJC_BRIDGING_HEADER=str(root/"core/custos.h"),
                     OTHER_LDFLAGS=['$(inherited)', '"$(CUSTOS_LIB)"','-framework','Security'])
+    if opt.archive:
+        settings.update(ASSETCATALOG_COMPILER_APPICON_NAME="Custos", CURRENT_PROJECT_VERSION=build_number,
+                        MARKETING_VERSION=version, CODE_SIGN_STYLE="Automatic", SKIP_INSTALL="NO",
+                        DEBUG_INFORMATION_FORMAT="dwarf-with-dsym", STRIP_INSTALLED_PRODUCT="YES",
+                        STRIP_STYLE="non-global")
+        if opt.team:
+            settings["DEVELOPMENT_TEAM"] = opt.team
+            settings.pop("CODE_SIGN_IDENTITY[sdk=iphoneos*]", None)
+            settings["CODE_SIGN_IDENTITY"] = "Apple Development"
 encoded = plistlib.dumps(manifest)
 if project.read_bytes()!=encoded:
     temporary = project.with_suffix(f".{os.getpid()}.tmp")
@@ -131,12 +189,27 @@ info["UIApplicationSceneManifest"]={
 }
 orientations=["UIInterfaceOrientationPortrait","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]
 info["UISupportedInterfaceOrientations"]=orientations
-info["UISupportedInterfaceOrientations~ipad"]=orientations
+info["UISupportedInterfaceOrientations~ipad"]=orientations+["UIInterfaceOrientationPortraitUpsideDown"]
+info["CFBundleVersion"]="$(CURRENT_PROJECT_VERSION)" if opt.archive else "1.0"
 if plistlib.loads(info_path.read_bytes())!=info: info_path.write_bytes(plistlib.dumps(info))
+if opt.archive:
+    derived = build/"xcode-ios-archive"
+    if opt.team:
+        # Let Xcode choose which products need signing. Forcing signing
+        # globally would also require profiles for static library targets.
+        signing = [f"DEVELOPMENT_TEAM={opt.team}"]
+        if opt.allow_provisioning_updates:
+            signing.append("-allowProvisioningUpdates")
+    opt.archive.parent.mkdir(parents=True, exist_ok=True)
+    signing += ["-archivePath",opt.archive,"archive"]
 run("xcodebuild","-project",project.parent,"-scheme","love-macosx" if opt.platform=="mac" else "love-ios",
     "-configuration","Release","-derivedDataPath",derived,"-destination",destination,
     f"CUSTOS_LIB={lib}","ARCHS=arm64","ONLY_ACTIVE_ARCH=YES",*signing,"IPHONEOS_DEPLOYMENT_TARGET=18.0",
     "MACOSX_DEPLOYMENT_TARGET=14.0","ENABLE_USER_SCRIPT_SANDBOXING=NO","COPY_PHASE_STRIP=NO")
+if opt.archive:
+    inputs.cleanup()
+    print(opt.archive)
+    raise SystemExit(0)
 products = derived/"Build/Products"
 out = build/"products"/sdk/"Custos.app"
 out.parent.mkdir(parents=True,exist_ok=True)
@@ -158,27 +231,15 @@ if opt.platform=="mac":
         *sorted((root/"apple").glob("*.swift")),lib,"-framework","Security","-o",contents/"MacOS/Custos")
     run("xcrun","strip","-S",contents/"MacOS/Custos")
     (contents/"Info.plist").write_bytes(plistlib.dumps(dict(CFBundleIdentifier="com.bernic.custos",CFBundleExecutable="Custos",CFBundleName="Custos",CFBundlePackageType="APPL",CFBundleShortVersionString="0.1",CFBundleVersion="1",NSPrincipalClass="NSApplication")))
-    presets=contents/"Resources/Presets"
+    resource_dir=contents/"Resources"
 else:
     shutil.copytree(products/("Release-"+sdk)/"Custos.app",out,symlinks=True)
     if opt.platform == "ios":
         # Leave the dSYM in DerivedData. Drop the local source/debug map
         # from the device executable before any provisioning or signing.
         run("xcrun","strip","-S",out/"Custos")
-    presets=out/"Presets"
-presets.mkdir(parents=True)
-def preset(name,repo,rev):
-    src=checkout(name,repo,rev)
-    shutil.copytree(src,presets/name,ignore=shutil.ignore_patterns(".git",".github"))
-preset("Steamodded","https://github.com/Steamodded/smods","af0fdb1eb2c9e191262c128bc88bbc4da991e12d")
-if opt.platform!="mac":
-    preset("SilkTouch","https://github.com/HuyTheKiller/SilkTouch","a8fbd9c9c9abe16e4aea0f83e04f0d837ff4a333")
-shutil.copytree(root/"runtime"/("Desktop" if opt.platform=="mac" else "Mobile"),presets/"CustosPlatform")
-resource_dir = presets.parent
-run("sips", "-Z", "256", root/"Assets/Custos.png", "--out", resource_dir/"CustosBadge.png")
-shutil.copytree(root/"Notices", resource_dir/"Notices",
-                ignore=shutil.ignore_patterns("Android", "Windows"))
-shutil.copyfile(love/"license.txt", resource_dir/"Notices/LOVE.txt")
+    resource_dir=out
+install_resources(resource_dir)
 plist_path = (out/"Contents" if opt.platform=="mac" else out)/"Info.plist"
 with tempfile.TemporaryDirectory(prefix="custos-icons-") as tmp:
     icons=Path(tmp)/"icons"
@@ -190,7 +251,7 @@ with tempfile.TemporaryDirectory(prefix="custos-icons-") as tmp:
     shutil.copytree(icons,resource_dir,dirs_exist_ok=True)
     info=plistlib.loads(plist_path.read_bytes())
     info.update(plistlib.loads(partial.read_bytes()))
-    info.update(CFBundleShortVersionString="0.5.0", CFBundleVersion="7")
+    info.update(CFBundleShortVersionString=version, CFBundleVersion=build_number)
     plist_path.write_bytes(plistlib.dumps(info))
 product=out
 staging=tempfile.TemporaryDirectory(prefix="custos-sign-")

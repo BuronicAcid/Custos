@@ -19,3 +19,7 @@ android/**/build/
 *.pfx
 *.p12
 *.dpapi
+*.xcarchive/
+*.mobileprovision
+AuthKey_*.p8
+*.ipa
