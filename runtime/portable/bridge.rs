@@ -7,6 +7,19 @@ use std::ffi::c_int;
 static LUA_MODULE: OnceCell<Library> = OnceCell::new();
 static ACTIVE_INSTANCE: OnceCell<std::fs::File> = OnceCell::new();
 
+// Use native OS paths even when a Windows profile name cannot be represented
+// by the ANSI code page used by LuaJIT's io.open.
+unsafe extern "C" fn signal_game(state: *mut LuaState) -> c_int {
+    if let Some(marker) = std::env::var_os("CUSTOS_RUNNING") {
+        if sys::lua_gettop(state) > 0 {
+            let _ = std::fs::write(marker, b"1");
+        } else {
+            let _ = std::fs::remove_file(marker);
+        }
+    }
+    0
+}
+
 unsafe extern "C" fn compile_script(state: *mut LuaState) -> c_int {
     let mut len = 0;
     let source = sys::lua_tolstring(state, 1, &mut len);
@@ -52,5 +65,6 @@ unsafe extern "C" fn luaopen_custos(state: *mut LuaState) -> c_int {
     }
     custos_lovely_init(load, LuaLib::from_library(module));
     sys::lua_pushcclosure(state, compile_script, 0);
-    1
+    sys::lua_pushcclosure(state, signal_game, 0);
+    2
 }

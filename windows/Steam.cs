@@ -175,9 +175,11 @@ public sealed partial class MainWindow
         start.Environment["CUSTOS_RUN_LOG"] = log;
         start.Environment["CUSTOS_INSTANCE"] = id;
         start.Environment["CUSTOS_RUNNING"] = marker;
-        start.Environment["CUSTOS_LOVELY"] = Path.Combine(runtime, "custos_lovely.dll");
+        // These are siblings of love.exe. Pass only ASCII module names to
+        // LuaJIT, which uses the Windows ANSI loader for package.loadlib.
+        start.Environment["CUSTOS_LOVELY"] = "custos_lovely.dll";
         start.Environment["CUSTOS_LUA"] = Path.Combine(runtime, "lua51.dll");
-        start.Environment["CUSTOS_PHYSFS"] = Path.Combine(runtime, "love.dll");
+        start.Environment["CUSTOS_PHYSFS"] = "love.dll";
         var child = Process.Start(start) ?? throw new IOException("无法启动 LÖVE。");
         running.Add(id);
         Draw(false);

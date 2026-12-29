@@ -2,17 +2,14 @@
 -- running user code, including before starting any save or sound workers.
 local ffi, fs = require("ffi"), love.filesystem
 local phys = ffi.load(assert(os.getenv("CUSTOS_PHYSFS")))
-local source, save = assert(os.getenv("CUSTOS_GAME")), assert(os.getenv("CUSTOS_SAVE"))
-local marker, log = assert(os.getenv("CUSTOS_RUNNING")), assert(os.getenv("CUSTOS_RUN_LOG"))
+local physPath = require("custos.physPath")
+local source, save = physPath("CUSTOS_GAME"), physPath("CUSTOS_SAVE")
+local log = assert(os.getenv("CUSTOS_RUN_LOG"))
 local function note(text)
     local f = io.open(log, "ab")
     if f then f:write(tostring(text), "\n"); f:close() end
 end
-local function playing(active)
-    if not active then os.remove(marker); return end
-    local f = io.open(marker, "wb")
-    if f then f:write("1"); f:close() end
-end
+local playing
 
 local function start()
     assert(phys.PHYSFS_mount(source, nil, 0) ~= 0, "Cannot mount game archive")
@@ -21,7 +18,9 @@ local function start()
     fs.getSource = function() return source end
     fs.getSaveDirectory = function() return save end
     local loader = assert(package.loadlib(assert(os.getenv("CUSTOS_LOVELY")), "luaopen_custos"))
-    local compile = assert(loader(), "Instance is already running or cannot be locked")
+    local compile, mark = loader()
+    assert(compile and mark, "Instance is already running or cannot be locked")
+    playing = function(active) if active then mark(1) else mark() end end
     local load = fs.load
     function fs.load(path, ...)
         if type(path) == "string" and path:sub(-4) == ".lua" then

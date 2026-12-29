@@ -77,13 +77,21 @@ def lovely(cache, build):
     lock.write_text("\n".join(lines) + "\n")
     with (crate / "src/lib.rs").open("a", encoding="utf8") as out:
         out.write("\n" + (RUNTIME / "portable/bridge.rs").read_text(encoding="utf8"))
+    logger = src / "crates/lovely-core/src/log.rs"
+    log_text = logger.read_text(encoding="utf8")
+    log_text = log_text.replace("let log_path = log_dir.join(log_name);",
+        'let log_path = std::env::var_os("CUSTOS_RUN_LOG").map(std::path::PathBuf::from)'
+        '.unwrap_or_else(|| log_dir.join(log_name));')
+    log_text = log_text.replace("File::create(&log_path)",
+        "File::options().create(true).append(true).open(&log_path)")
+    logger.write_text(log_text, encoding="utf8")
     return src
 
 
 def cargo(src, target, package, work):
     args = ["cargo"]
     if target == "aarch64-linux-android":
-        args += ["ndk", "-t", "arm64-v8a", "-p", "26", "build"]
+        args += ["ndk", "-t", "arm64-v8a", "--platform", "26", "build"]
     else:
         args += ["build", "--target", target]
     args += ["--lib", "--locked", "--release", "-p", package, "--target-dir", work]
