@@ -39,6 +39,16 @@ args.add_argument("--dist", type=Path, default=root/"Dist", help="Directory for 
 opt = args.parse_args()
 sdk = {"mac":"macosx","ios":"iphoneos","sim":"iphonesimulator"}[opt.platform]
 triple = {"mac":"aarch64-apple-darwin","ios":"aarch64-apple-ios","sim":"aarch64-apple-ios-sim"}[opt.platform]
+# Cargo records absolute panic locations even in optimized binaries. Use
+# encoded flags so a checkout (or Cargo home) with spaces stays one argument.
+if opt.platform != "sim":
+    flags = os.environ.get("CARGO_ENCODED_RUSTFLAGS")
+    flags = flags.split("\x1f") if flags else os.environ.get("RUSTFLAGS", "").split()
+    cargo_home = Path(os.environ.get("CARGO_HOME", Path.home()/".cargo")).resolve()
+    paths = {root: "Custos", build: "build", cargo_home: "cargo"}
+    for prefix in sorted(paths, key=lambda p: len(str(p))):
+        flags.append(f"--remap-path-prefix={prefix}={paths[prefix]}")
+    os.environ["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(flags)
 love = checkout("love","https://github.com/WilsontheWolf/lmm-love","01af71f2f4c33dd08533296d7a66dce0ab520b52")
 deps = checkout("deps","https://github.com/WilsontheWolf/lmm-love-apple-dependencies","7ed89c5757b5c4d3e9c143cf910df01d92e59384")
 for patch in (root / "runtime/love.patch", root / "runtime/mobile-menu.patch", root / "runtime/mobile-workers.patch", root / "runtime/mobile-language.patch", root / "runtime/steam-lifecycle.patch"):
@@ -146,10 +156,15 @@ if opt.platform=="mac":
         (runtime/"Contents/Frameworks/liblovely.dylib").write_bytes(tar.extractfile(member).read())
     run("swiftc","-O","-target","arm64-apple-macos14","-parse-as-library","-import-objc-header",root/"core/custos.h",
         *sorted((root/"apple").glob("*.swift")),lib,"-framework","Security","-o",contents/"MacOS/Custos")
+    run("xcrun","strip","-S",contents/"MacOS/Custos")
     (contents/"Info.plist").write_bytes(plistlib.dumps(dict(CFBundleIdentifier="com.bernic.custos",CFBundleExecutable="Custos",CFBundleName="Custos",CFBundlePackageType="APPL",CFBundleShortVersionString="0.1",CFBundleVersion="1",NSPrincipalClass="NSApplication")))
     presets=contents/"Resources/Presets"
 else:
     shutil.copytree(products/("Release-"+sdk)/"Custos.app",out,symlinks=True)
+    if opt.platform == "ios":
+        # Leave the dSYM in DerivedData. Drop the local source/debug map
+        # from the device executable before any provisioning or signing.
+        run("xcrun","strip","-S",out/"Custos")
     presets=out/"Presets"
 presets.mkdir(parents=True)
 def preset(name,repo,rev):

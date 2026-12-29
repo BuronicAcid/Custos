@@ -24,9 +24,10 @@ for instance in args.instances.iterdir():
             raise ValueError(f"Game used unexpected directories in {run}")
         other="MarkerB" if label=="A" else "MarkerA"
         assert f"CUSTOS_LOADED\t{other}\t" not in log
-        found=re.findall(r'CUSTOS_(SAVED|RESUMED)\t'+marker+r'\t([^\s]+)',log)
+        assert "save worker timed out" not in log, run
+        found=re.findall(r'CUSTOS_(SAVED|QUEUED|RESUMED)\t'+marker+r'\t([^\s]+)',log)
         for event,seed in found:
-            if event=="SAVED": saved.add(seed)
+            if event in {"SAVED","QUEUED"}: saved.add(seed)
             elif seed in saved: resumed.add(seed)
     assert resumed, f"Missing a save and subsequent resume with the same seed for {marker}"
     assert any(p.stat().st_size>0 for p in (instance/"save").glob("*/save.jkr"))
