@@ -1,11 +1,14 @@
 package com.bernic.custos
 
+import android.app.ActivityManager
+import android.app.Application
 import android.app.Service
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.os.Binder
+import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.os.Process
@@ -52,7 +55,8 @@ class PlayActivity : GameActivity() {
     }
     override fun onResume() {
         super.onResume()
-        visible.createNewFile()
+        // Reporting is optional. A storage error must not crash a live game.
+        runCatching { visible.createNewFile() }
     }
     override fun onPause() {
         visible.delete()
@@ -64,9 +68,10 @@ class PlayActivity : GameActivity() {
         super.onDestroy()
         // SDL keeps native globals alive across Activities. This private
         // process owns no launcher UI and is never reused across instances.
-        if (isFinishing && applicationInfo.processName == packageName &&
-            File("/proc/self/cmdline").readBytes().takeWhile { it != 0.toByte() }.toByteArray()
-                .decodeToString() == "$packageName:game") {
+        val name = if (Build.VERSION.SDK_INT >= 28) Application.getProcessName()
+        else getSystemService(ActivityManager::class.java).runningAppProcesses
+            ?.firstOrNull { it.pid == Process.myPid() }?.processName
+        if (isFinishing && name == "$packageName:game") {
             Process.killProcess(Process.myPid())
         }
     }
@@ -94,14 +99,19 @@ class GameConnection : Service() {
                     val ready = foreground.isFile && marker.isFile &&
                         System.currentTimeMillis() - marker.lastModified() in 0..6500
                     if (ready != playing) {
-                        core.call("steam_play", "id" to id, "game" to game, "pid" to pid, "active" to ready)
-                        playing = ready
+                        try {
+                            core.call("steam_play", "id" to id, "game" to game, "pid" to pid, "active" to ready)
+                            playing = ready
+                        } catch (e: Exception) {
+                            ensureActive()
+                            delay(2000)
+                        }
                     }
                     delay(400)
                 }
             } finally {
                 withContext(NonCancellable) {
-                    core.call("steam_play", "id" to id, "active" to false)
+                    runCatching { core.call("steam_play", "id" to id, "active" to false) }
                 }
             }
         }

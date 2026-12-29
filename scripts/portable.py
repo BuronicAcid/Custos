@@ -67,7 +67,15 @@ def fresh_tree(work, folder, archive):
 
 def lovely(cache, build):
     src = fresh_tree(build, "lovely-src", fetch(cache, "lovelysrc.zip"))
-    subprocess.run(["git", "apply", "--whitespace=nowarn", RUNTIME / "lovely-ios.patch"], cwd=src, check=True)
+    # A build underneath the Custos checkout must not inherit its git root.
+    # Otherwise git apply silently skips paths outside this subdirectory.
+    env = dict(os.environ, GIT_CEILING_DIRECTORIES=str(src.parent.resolve()))
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+        env.pop(key, None)
+    subprocess.run(["git", "apply", "--whitespace=nowarn", RUNTIME / "lovely-ios.patch"],
+                   cwd=src, env=env, check=True)
+    if 'members = ["crates/liblovely", "crates/lovely-core"]' not in (src / "Cargo.toml").read_text():
+        raise ValueError("Expected Lovely workspace patch was not applied")
     crate = src / "crates/liblovely"
     toml = crate / "Cargo.toml"
     toml.write_text(toml.read_text().replace('["staticlib"]', '["cdylib"]') + '\nlibloading = "0.8.3"\n')
@@ -129,6 +137,8 @@ def resources(cache, out, android):
     bootstrap(dest / "custos.love")
     shutil.copyfile(ROOT / "Assets/Custos.png", dest / "Custos.png")
     shutil.copytree(ROOT / "Notices", dest / "Notices", dirs_exist_ok=True)
+
+
 def build_android_love(cache, out, native):
     # The 11.5a APK libraries predate 16 KB Android devices. Rebuild the
     # exact release plus its pinned LÖVE submodule for current phones.
@@ -146,6 +156,18 @@ def build_android_love(cache, out, native):
         if (jni / "love").exists():
             (jni / "love").rmdir()
         shutil.move(library, jni / "love")
+    # NDK r28+ removes ALooper_pollAll. SDL polls here with a zero timeout.
+    sensor = jni / "SDL2/src/sensor/android/SDL_androidsensor.c"
+    mixer = jni / "libmodplug-0.8.8.4/src/fastmix.cpp"
+    for file, before, after in (
+        (sensor, b"ALooper_pollAll(0,", b"ALooper_pollOnce(0,"),
+        (mixer, b"register MODCHANNEL", b"MODCHANNEL"),
+    ):
+        data = file.read_bytes()
+        if before in data:
+            file.write_bytes(data.replace(before, after))
+        elif after not in data:
+            raise ValueError(f"Unexpected upstream source: {file.name}")
     # Cargo and Android builds target API 26+ and NDK r28+. Supply the two
     # feature checks directly without invoking upstream's shell probes.
     (jni / "Android.mk").write_text("LOVE_JNI_DIR := $(call my-dir)\n"

@@ -173,6 +173,8 @@ public sealed partial class MainWindow
     private async Task LoadIcon(ModTile tile, CancellationToken token)
     {
         string local = tile.Item.Text("localIcon"), url = tile.Item.Text("icon");
+        if (local == "" && tile.Item.Text("modId") == "CustosPlatform")
+            local = Path.Combine(Core.Assets, "Custos.png");
         if (local == "" && url == "") return;
         string key = local + "\n" + url;
         if (images.TryGetValue(key, out var known)) { tile.SetPhoto(known); return; }

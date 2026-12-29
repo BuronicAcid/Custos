@@ -24,7 +24,7 @@ else:
     phys = mac / "Frameworks/love.framework/love"
 
 with tempfile.TemporaryDirectory() as work:
-    folder = Path(work) / "Custos 测试"
+    folder = Path(work) / "Custos 测试 🎮"
     save = folder / "save"
     mods = folder / "Mods"
     game = folder / "fixture.love"
@@ -88,8 +88,8 @@ function love.run()
 end
 """)
     env = dict(os.environ, CUSTOS_INSTANCE="probe", CUSTOS_RUNNING=str(flag),
-        CUSTOS_LOVELY=str(args.bridge.resolve()), CUSTOS_RUN_LOG=str(log),
-        CUSTOS_LUA=str(lua), CUSTOS_PHYSFS=str(phys), CUSTOS_GAME=str(game),
+        CUSTOS_LOVELY=args.bridge.name if os.name == "nt" else str(args.bridge.resolve()), CUSTOS_RUN_LOG=str(log),
+        CUSTOS_LUA=str(lua), CUSTOS_PHYSFS=phys.name if os.name == "nt" else str(phys), CUSTOS_GAME=str(game),
         CUSTOS_SAVE=str(save), LOVELY_MOD_DIR=str(mods))
     active = False
     with (folder / "host.log").open("wb") as output:
@@ -110,4 +110,5 @@ end
     assert active and not flag.exists(), "Missing start/stop events"
     assert (save / "probe.txt").read_text() == "42"
     assert (save / "worker.txt").read_text() == "saved"
-    print("PASS: game configuration, Lovely main and require, isolated saves, worker and play events")
+    assert b"Custos: runtime initialized" in log.read_bytes(), "Missing Lua log at Unicode path"
+    print("PASS: game configuration, Lovely main and require, isolated saves, worker, Unicode log and play events")

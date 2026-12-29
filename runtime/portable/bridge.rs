@@ -3,9 +3,24 @@
 use libloading::Library;
 use lovely_core::sys;
 use std::ffi::c_int;
+use std::io::Write as _;
 
 static LUA_MODULE: OnceCell<Library> = OnceCell::new();
 static ACTIVE_INSTANCE: OnceCell<std::fs::File> = OnceCell::new();
+
+unsafe extern "C" fn append_log(state: *mut LuaState) -> c_int {
+    let mut len = 0;
+    let message = sys::lua_tolstring(state, 1, &mut len);
+    if !message.is_null() {
+        if let Some(path) = std::env::var_os("CUSTOS_RUN_LOG") {
+            if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                let bytes = std::slice::from_raw_parts(message.cast::<u8>(), len);
+                let _ = file.write_all(bytes).and_then(|_| file.write_all(b"\n"));
+            }
+        }
+    }
+    0
+}
 
 // Use native OS paths even when a Windows profile name cannot be represented
 // by the ANSI code page used by LuaJIT's io.open.
@@ -66,5 +81,6 @@ unsafe extern "C" fn luaopen_custos(state: *mut LuaState) -> c_int {
     custos_lovely_init(load, LuaLib::from_library(module));
     sys::lua_pushcclosure(state, compile_script, 0);
     sys::lua_pushcclosure(state, signal_game, 0);
-    2
+    sys::lua_pushcclosure(state, append_log, 0);
+    3
 }

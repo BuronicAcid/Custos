@@ -163,7 +163,7 @@ private fun SteamSummary(state: JSONObject) {
 }
 
 @Composable
-private fun SteamCode(value: String) {
+private fun SteamCode(challenge: String) {
     val window = (LocalContext.current as? Activity)?.window
     DisposableEffect(window) {
         val secure = WindowManager.LayoutParams.FLAG_SECURE
@@ -171,11 +171,14 @@ private fun SteamCode(value: String) {
         window?.addFlags(secure)
         onDispose { if (!had) window?.clearFlags(secure) }
     }
-    if (!value.startsWith("https://s.team/q/")) return
-    val image by produceState<Bitmap?>(null, value) {
+    if (!challenge.startsWith("https://s.team/q/")) {
+        Caption("登录码暂时不可用，请取消后再试。")
+        return
+    }
+    val image by produceState<Bitmap?>(null, challenge) {
         this.value = null
         this.value = withContext(Dispatchers.Default) {
-            val code = QRCodeWriter().encode(value, BarcodeFormat.QR_CODE, 800, 800, mapOf(EncodeHintType.MARGIN to 4))
+            val code = QRCodeWriter().encode(challenge, BarcodeFormat.QR_CODE, 800, 800, mapOf(EncodeHintType.MARGIN to 4))
             val pixels = IntArray(code.width * code.height) { i ->
                 if (code[i % code.width, i / code.width]) android.graphics.Color.BLACK else android.graphics.Color.WHITE
             }

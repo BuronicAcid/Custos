@@ -4,23 +4,20 @@ local ffi, fs = require("ffi"), love.filesystem
 local phys = ffi.load(assert(os.getenv("CUSTOS_PHYSFS")))
 local physPath = require("custos.physPath")
 local source, save = physPath("CUSTOS_GAME"), physPath("CUSTOS_SAVE")
-local log = assert(os.getenv("CUSTOS_RUN_LOG"))
-local function note(text)
-    local f = io.open(log, "ab")
-    if f then f:write(tostring(text), "\n"); f:close() end
-end
-local playing
+local note = print
+local function playing() end
 
 local function start()
+    local loader = assert(package.loadlib(assert(os.getenv("CUSTOS_LOVELY")), "luaopen_custos"))
+    local compile, mark, log = loader()
+    assert(compile and mark and log, "Instance cannot be locked or runtime components do not match")
+    note = log
+    playing = function(active) if active then mark(1) else mark() end end
     assert(phys.PHYSFS_mount(source, nil, 0) ~= 0, "Cannot mount game archive")
     assert(phys.PHYSFS_mount(save, nil, 0) ~= 0, "Cannot mount save folder")
     assert(phys.PHYSFS_setWriteDir(save) ~= 0, "Cannot write to save folder")
     fs.getSource = function() return source end
     fs.getSaveDirectory = function() return save end
-    local loader = assert(package.loadlib(assert(os.getenv("CUSTOS_LOVELY")), "luaopen_custos"))
-    local compile, mark = loader()
-    assert(compile and mark, "Instance is already running or cannot be locked")
-    playing = function(active) if active then mark(1) else mark() end end
     local load = fs.load
     function fs.load(path, ...)
         if type(path) == "string" and path:sub(-4) == ".lua" then

@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -77,6 +78,8 @@ private fun ModIcon(core: Core, row: JSONObject, size: Int = 64) {
         contentAlignment = Alignment.Center) {
         val img = bitmap
         if (img != null) Image(img.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else if (row.s("modId") == "CustosPlatform")
+            Image(painterResource(R.drawable.custos), null, Modifier.fillMaxSize())
         else Text(row.s("name").filter { it.isLetterOrDigit() }.take(2).uppercase(),
             fontWeight = FontWeight.Black, color = colors.onPrimaryContainer,
             style = MaterialTheme.typography.titleLarge)
@@ -99,7 +102,9 @@ internal fun Mods(model: LibraryModel, files: Files, expanded: Boolean) {
     val selected = model.details
     val pages = result.optInt("pages", 1)
     val focus = LocalFocusManager.current
-    LaunchedEffect(model.page, model.online, model.source, model.filter, model.selectedId) { grid.scrollToItem(0) }
+    LaunchedEffect(model.page, model.online, model.source, model.filter, model.selectedId, model.query) {
+        grid.scrollToItem(0)
+    }
     Row(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f)) {
             LazyVerticalGrid(GridCells.Adaptive(292.dp), Modifier.weight(1f), state = grid,

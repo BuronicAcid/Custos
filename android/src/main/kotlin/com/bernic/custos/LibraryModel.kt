@@ -111,7 +111,7 @@ internal class LibraryModel(application: Application) : AndroidViewModel(applica
         readPage(1)
     }
 
-    private suspend fun updateSteam(action: String, credential: String? = null) = steamMutex.withLock {
+    private suspend fun updateSteam(action: String, credential: String? = null): Unit = steamMutex.withLock {
         val next = core.obj("steam_$action", "credential" to credential)
         val saved = next.remove("credential") as? String
         if (saved != null) {
@@ -139,19 +139,23 @@ internal class LibraryModel(application: Application) : AndroidViewModel(applica
     }
 
     fun scope(onlineMode: Boolean) {
+        details = null
         online = onlineMode
         query = ""
         readPage(1)
     }
     fun search(text: String) {
+        details = null
         query = text.take(160)
         readPage(1, query.isNotEmpty())
     }
     fun choose(value: String) {
+        details = null
         if (online) source = value else filter = value
         readPage(1)
     }
     fun readPage(number: Int = page, debounce: Boolean = false) {
+        if (number != page) details = null
         request?.cancel()
         reading = true
         request = viewModelScope.launch {
