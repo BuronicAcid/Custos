@@ -36,7 +36,7 @@ $Package = Join-Path $Publish "Custos"
 dotnet publish (Join-Path $Root "windows\Custos.csproj") -c Release -r win-x64 -p:Platform=x64 "-p:CustosRuntime=$Runtime" --self-contained true -o $Package
 if ($LASTEXITCODE -ne 0) { throw "WinUI publish failed" }
 $Exe = Join-Path $Package "Custos.exe"
-foreach ($Item in @("Custos.exe", "custos_core.dll", "Runtime\love.exe", "Runtime\custos_lovely.dll", "Assets\custos.love","Assets\Presets\Steamodded.zip")) {
+foreach ($Item in @("Custos.exe", "Custos.pri", "App.xbf", "MainWindow.xbf", "custos_core.dll", "Runtime\love.exe", "Runtime\custos_lovely.dll", "Assets\custos.love","Assets\Presets\Steamodded.zip")) {
     if (-not (Test-Path -LiteralPath (Join-Path $Package $Item))) { throw "Missing $Item" }
 }
 if (-not $SkipUiTest) {

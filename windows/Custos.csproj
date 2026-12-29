@@ -37,4 +37,10 @@
     <Error Condition="!Exists('$(CustosRuntime)\custos_core.dll') Or !Exists('$(CustosRuntime)\Runtime\custos_lovely.dll') Or !Exists('$(CustosRuntime)\Runtime\love.exe') Or !Exists('$(CustosRuntime)\Assets\custos.love')"
            Text="Build the Custos native libraries first with scripts/portable.py windows." />
   </Target>
+  <Target Name="PublishWinUIResources" AfterTargets="Publish">
+    <ItemGroup>
+      <CustosWinUIResource Include="$(TargetDir)$(AssemblyName).pri;$(TargetDir)*.xbf" />
+    </ItemGroup>
+    <Copy SourceFiles="@(CustosWinUIResource)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+  </Target>
 </Project>
