@@ -57,6 +57,15 @@ struct ModManager: View {
     private var instanceName: String { current?.name ?? "未选择实例" }
     private var results: ModResults { browser.results }
     private var request: ModRequest { browser.request(instanceID) }
+    private var showPager: Bool {
+        #if os(macOS)
+        // The Mac search field can receive focus automatically when opening
+        // the inspector. Paging is still available with a hardware keyboard.
+        results.pages > 1
+        #else
+        results.pages > 1 && !enteringQuery
+        #endif
+    }
     private var filtered: Bool {
         !browser.search.isEmpty || (browser.online ? browser.source != "all" : browser.filter != "all")
     }
@@ -79,6 +88,7 @@ struct ModManager: View {
                                   alignment: .leading, spacing: 12) {
                             ForEach(results.items) { item in
                                 ModTile(item: item, online: browser.online, busy: pending == item.key,
+                                        selected: browser.selected?.key == item.key,
                                         open: { browser.selected = item },
                                         toggle: { perform(.toggle($0), item) })
                                     .contextMenu {
@@ -108,9 +118,12 @@ struct ModManager: View {
             }
             #endif
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if results.pages > 1 && !enteringQuery { pager }
+                if showPager { pager }
             }
-            .onChange(of: browser.page) { _, _ in scroll.scrollTo("start", anchor: .top) }
+            .onChange(of: browser.page) { _, _ in
+                if pending == nil { browser.selected = nil }
+                scroll.scrollTo("start", anchor: .top)
+            }
             .onChange(of: browser.online) { _, _ in
                 browser.reset()
                 browser.selected = nil
@@ -118,7 +131,11 @@ struct ModManager: View {
             }
             .onChange(of: browser.source) { _, _ in browser.page = 1; browser.selected = nil }
             .onChange(of: browser.filter) { _, _ in browser.page = 1; browser.selected = nil }
-            .onChange(of: browser.search) { _, _ in browser.page = 1 }
+            .onChange(of: browser.search) { _, _ in
+                browser.page = 1
+                if pending == nil { browser.selected = nil }
+                scroll.scrollTo("start", anchor: .top)
+            }
             .onChange(of: instanceID) { _, _ in browser.page = 1; browser.selected = nil }
         }
         .background(Palette.backdrop)
@@ -354,6 +371,7 @@ private struct ModTile: View {
     let item: ModItem
     let online: Bool
     let busy: Bool
+    let selected: Bool
     let open: () -> Void
     let toggle: (Bool) -> Void
     @Environment(\.dynamicTypeSize) private var textSize
@@ -401,7 +419,11 @@ private struct ModTile: View {
         }
         .padding(13).frame(maxWidth: .infinity)
         .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.primary.opacity(0.06), lineWidth: 0.7))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16)
+                .strokeBorder(selected ? Palette.accent : Color.primary.opacity(0.08),
+                              lineWidth: selected ? 2 : 0.7)
+        }
     }
 }
 
@@ -413,13 +435,23 @@ private struct ModInfo: View {
     let perform: (ModChange) -> Void
     @State private var confirmRemove = false
     @State private var confirmReplace = false
+    @Environment(\.colorScheme) private var colorScheme
+    private var detailText: Color {
+        #if os(macOS)
+        // The native inspector can use a different vibrancy material from
+        // the list. Supply a solid label colour against our opaque backdrop.
+        colorScheme == .dark ? Color(white: 0.94) : Color(white: 0.10)
+        #else
+        .primary
+        #endif
+    }
     private var local: Bool { item.key.hasPrefix("local:") }
     private var target: String { instance ?? "" }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("模组详情").font(.headline)
+                Text("模组详情").font(.headline).foregroundStyle(detailText)
                 Spacer()
                 Button("完成", action: close).disabled(busy).keyboardShortcut(.cancelAction)
             }.padding(18)
@@ -454,6 +486,7 @@ private struct ModInfo: View {
                     .padding(16).background(Palette.surface, in: RoundedRectangle(cornerRadius: 15))
                     if let link = item.website {
                         Link(destination: link) { Label("打开项目主页", systemImage: "arrow.up.right.square") }
+                            .foregroundStyle(Palette.accent)
                     }
                     if item.source == "ledger" && !local {
                         Text("此来源下载仓库的默认分支，可能包含开发中的内容。").font(.footnote).foregroundStyle(.secondary)
@@ -461,7 +494,7 @@ private struct ModInfo: View {
                     if !local {
                         Text("请仅安装信任的模组。依赖需另行安装。").font(.footnote).foregroundStyle(.secondary)
                     }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
+                }.foregroundStyle(detailText).frame(maxWidth: .infinity, alignment: .leading).padding(20)
             }
             Divider()
             actions.padding(16)

@@ -33,8 +33,8 @@ import androidx.navigation.compose.*
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<LibraryModel>()
-    override fun onCreate(state: Bundle?) {
-        super.onCreate(state)
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             CustosTheme {

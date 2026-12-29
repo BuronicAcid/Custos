@@ -114,8 +114,9 @@ def cargo(src, target, package, work):
 def bootstrap(dest):
     dest.parent.mkdir(parents=True, exist_ok=True)
     with ZipFile(dest, "w", compression=ZIP_DEFLATED) as z:
-        for filename in ("main.lua", "conf.lua"):
-            z.write(RUNTIME / "portable" / filename, filename)
+        z.writestr("main.lua", (RUNTIME / "quit.lua").read_bytes() + b"\n" +
+                   (RUNTIME / "portable/main.lua").read_bytes())
+        z.write(RUNTIME / "portable/conf.lua", "conf.lua")
 
 
 def resources(cache, out, android):
@@ -136,7 +137,11 @@ def resources(cache, out, android):
             z.write(RUNTIME / "portable/impact.lua", "impact.lua")
     bootstrap(dest / "custos.love")
     shutil.copyfile(ROOT / "Assets/Custos.png", dest / "Custos.png")
-    shutil.copytree(ROOT / "Notices", dest / "Notices", dirs_exist_ok=True)
+    notices = dest / "Notices"
+    if notices.is_dir():
+        shutil.rmtree(notices)
+    shutil.copytree(ROOT / "Notices", notices,
+                    ignore=shutil.ignore_patterns("Windows" if android else "Android"))
 
 
 def build_android_love(cache, out, native):
@@ -267,7 +272,6 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     resources(cache, out, android)
     source = lovely(cache, out)
-    shutil.copyfile(source / "LICENSE.md", out / "Assets/Notices/Lovely.txt")
     if android:
         native = android_runtime(cache, out, options.source_love)
     else:

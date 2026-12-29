@@ -55,6 +55,16 @@ payload = "local multiplier = 2"
 """, encoding="utf-8")
     with zipfile.ZipFile(game, "w") as z:
         z.writestr("sample.lua", "return 10\n")
+        z.writestr("engine/save_manager.lua", """
+require("love.filesystem")
+require("love.timer")
+local input = love.thread.getChannel("save_request")
+while true do
+    local text = input:demand()
+    love.timer.sleep(.08)
+    assert(love.filesystem.write("queued.txt", text))
+end
+""")
         z.writestr("conf.lua", """
 function love.conf(t)
     t.window = false
@@ -76,12 +86,15 @@ local worker = love.thread.newThread([[
     assert(love.filesystem.write("worker.txt", "saved"))
 ]])
 worker:start()
+local saves = love.thread.newThread("engine/save_manager.lua")
+saves:start()
 function love.run()
     local deadline = love.timer.getTime() + .45
     return function()
         love.timer.sleep(.01)
         if love.timer.getTime() > deadline then
             worker:wait()
+            love.thread.getChannel("save_request"):push("at-quit")
             return 0
         end
     end
@@ -111,4 +124,6 @@ end
     assert (save / "probe.txt").read_text() == "42"
     assert (save / "worker.txt").read_text() == "saved"
     assert b"Custos: runtime initialized" in log.read_bytes(), "Missing Lua log at Unicode path"
-    print("PASS: game configuration, Lovely main and require, isolated saves, worker, Unicode log and play events")
+    assert (save / "queued.txt").is_file(), "Lost a save queued during quit"
+    assert (save / "queued.txt").read_text() == "at-quit"
+    print("PASS: configuration, Lovely, isolated saves, quit flush, Unicode log and play events")

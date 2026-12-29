@@ -7,6 +7,12 @@ local source, save = physPath("CUSTOS_GAME"), physPath("CUSTOS_SAVE")
 local note = print
 local function playing() end
 
+-- The build prepends runtime/quit.lua to this launcher.
+local function finish(normal)
+    playing(false)
+    finishSaves(normal, note)
+end
+
 local function start()
     local loader = assert(package.loadlib(assert(os.getenv("CUSTOS_LOVELY")), "luaopen_custos"))
     local compile, mark, log = loader()
@@ -37,6 +43,7 @@ local function start()
         end
         return "\n\tno Custos Lua module " .. name
     end)
+    observeSaves()
     assert(fs.load("main.lua"))()
     if love.system.getOS() == "Android" and type(create_UIBox_main_menu_buttons) == "function" then
         local menu = create_UIBox_main_menu_buttons
@@ -47,17 +54,17 @@ local function start()
     end
 end
 local ok, err = xpcall(start, debug.traceback)
-if not ok then note(err); error(err, 0) end
+if not ok then note(err); finish(); error(err, 0) end
 
 local run, handle = love.run, love.errorhandler or love.errhand
 function love.run(...)
     local step = run(...)
-    if type(step) ~= "function" then return step end
+    if type(step) ~= "function" then finish(true); return step end
     local nextReport = 0
     return function(...)
         local result, arg = step(...)
         if result then
-            playing(false)
+            finish(true)
         elseif love.timer.getTime() >= nextReport then
             playing(true)
             nextReport = love.timer.getTime() + 2
@@ -66,7 +73,7 @@ function love.run(...)
     end
 end
 function love.errorhandler(message)
-    playing(false)
+    finish()
     note(debug.traceback(tostring(message), 2))
     if handle then return handle(message) end
 end

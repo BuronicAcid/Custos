@@ -44,6 +44,31 @@ deps = checkout("deps","https://github.com/WilsontheWolf/lmm-love-apple-dependen
 for patch in (root / "runtime/love.patch", root / "runtime/mobile-menu.patch", root / "runtime/mobile-workers.patch", root / "runtime/mobile-language.patch", root / "runtime/steam-lifecycle.patch"):
     if subprocess.run(["git","-C",love,"apply","--reverse","--check",patch],capture_output=True).returncode:
         run("git","-C",love,"apply",patch)
+
+# Keep boot.lua intact for repeatable git apply checks on cached worktrees.
+# iOS already drains its persistent save, sound and HTTP workers on every exit.
+engine = love / "src/modules/love"
+boot = (engine / "boot.lua").read_text()
+for needle, replacement in (
+    ("local workers = {}", (root / "runtime/quit.lua").read_text() + "\nlocal workers = {}"),
+    ('if love.thread and love.system.getOS() == "iOS" then trackGameWorkers() end',
+     'if love.thread and love.system.getOS() == "iOS" then trackGameWorkers() else observeSaves() end'),
+    ("if retval then\n\t\t\tfinishGameWorkers()",
+     'if retval then\n\t\t\tfinishSaves(not inerror and retval ~= "custos-reload-language", print)\n\t\t\tfinishGameWorkers()'),
+    ("\n\tfinishGameWorkers()\n\treturn 1", "\n\tfinishSaves(false, print)\n\tfinishGameWorkers()\n\treturn 1"),
+):
+    if boot.count(needle) != 1:
+        raise ValueError("Unexpected LÖVE save lifecycle")
+    boot = boot.replace(needle, replacement)
+generated = engine / "custos_boot.lua"
+if not generated.exists() or generated.read_text() != boot:
+    generated.write_text(boot)
+source = engine / "love.cpp"
+cpp = source.read_text()
+if '#include "boot.lua"' in cpp:
+    source.write_text(cpp.replace('#include "boot.lua"', '#include "custos_boot.lua"'))
+elif '#include "custos_boot.lua"' not in cpp:
+    raise ValueError("Unexpected LÖVE bootstrap")
 xcode = love/"platform/xcode"
 platform_links = []
 if opt.platform != "mac":
@@ -136,7 +161,9 @@ if opt.platform!="mac":
 shutil.copytree(root/"runtime"/("Desktop" if opt.platform=="mac" else "Mobile"),presets/"CustosPlatform")
 resource_dir = presets.parent
 run("sips", "-Z", "256", root/"Assets/Custos.png", "--out", resource_dir/"CustosBadge.png")
-shutil.copytree(root/"Notices", resource_dir/"Notices")
+shutil.copytree(root/"Notices", resource_dir/"Notices",
+                ignore=shutil.ignore_patterns("Android", "Windows"))
+shutil.copyfile(love/"license.txt", resource_dir/"Notices/LOVE.txt")
 plist_path = (out/"Contents" if opt.platform=="mac" else out)/"Info.plist"
 with tempfile.TemporaryDirectory(prefix="custos-icons-") as tmp:
     icons=Path(tmp)/"icons"

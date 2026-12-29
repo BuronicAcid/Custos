@@ -251,3 +251,35 @@ final class ModTests: XCTestCase {
         capture("thunderstore")
     }
 }
+#if targetEnvironment(simulator)
+final class RuntimeTests: XCTestCase {
+    // Seed Custos-RuntimeTests with tests/fixtures.py. Never enters a Steam session.
+    func testSaveAndQuit() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.bernic.custos")
+        app.launchArguments = ["-CustosRuntimeTests"]
+        app.launchEnvironment["CUSTOS_TEST_SAVE_QUIT"] = "1"
+        app.launch()
+        for (instance, expected) in [("Custos A", "CUSTOS_QUEUED"), ("Custos A", "CUSTOS_RESUMED"),
+                                     ("Custos B", "CUSTOS_QUEUED"), ("Custos B", "CUSTOS_RESUMED")] {
+            let picker = app.buttons["instancePicker"]
+            XCTAssertTrue(picker.waitForExistence(timeout: 14))
+            picker.tap()
+            let item = app.buttons[instance].firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout: 4))
+            item.tap()
+            let launch = app.buttons["launchGame"]
+            launch.tap()
+            let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: launch)
+            XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 25), .completed)
+            // Let SDL render without repeated accessibility-tree queries.
+            Thread.sleep(forTimeInterval: 10)
+            XCTAssertTrue(launch.waitForExistence(timeout: 240))
+            app.buttons["查看运行日志"].tap()
+            let marker = NSPredicate(format: "label CONTAINS %@", expected)
+            XCTAssertTrue(app.staticTexts.matching(marker).firstMatch.waitForExistence(timeout: 8))
+            app.buttons["完成"].tap()
+        }
+    }
+}
+#endif

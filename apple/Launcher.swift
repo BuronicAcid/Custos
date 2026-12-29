@@ -5,7 +5,7 @@ struct Launcher: View {
     @AppStorage("CustosShowExit") private var showExit = true
     let start: (Launch) throws -> Void
     @State private var catalog = Catalog()
-    @State private var instanceID = Library.catalogTest ? "" :
+    @State private var instanceID = Library.isolated ? "" :
         (UserDefaults.standard.string(forKey: "CustosSelectedInstance") ?? "")
     @State private var gameID = ""
     @State private var name = ""
@@ -87,7 +87,7 @@ struct Launcher: View {
             #endif
         }
         .onChange(of: instanceID) { _, id in
-            guard !Library.catalogTest else { return }
+            guard !Library.isolated else { return }
             UserDefaults.standard.set(id, forKey: "CustosSelectedInstance")
         }
         .disabled(working)
@@ -96,7 +96,7 @@ struct Launcher: View {
             Button("确认",role:.destructive) { let action=confirmedAction; confirmedAction=nil; action?() }
         }
             .task {
-                if !Library.catalogTest { SteamStore.shared.start() }
+                if !Library.isolated { SteamStore.shared.start() }
                 do { try reload() } catch { self.error = error.localizedDescription }
             }
             .onChange(of: SteamStore.shared.state.game) { _, id in

@@ -33,9 +33,17 @@ enum Library {
         false
         #endif
     }
+    static var runtimeTest: Bool {
+        #if targetEnvironment(simulator)
+        ProcessInfo.processInfo.arguments.contains("-CustosRuntimeTests")
+        #else
+        false
+        #endif
+    }
+    static var isolated: Bool { catalogTest || runtimeTest }
     static var root: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent(catalogTest ? "Custos-ModTests" : "Custos")
+            .appendingPathComponent(catalogTest ? "Custos-ModTests" : runtimeTest ? "Custos-RuntimeTests" : "Custos")
     }
     static func request<T: Decodable>(_ command: [String: Any], as: T.Type) throws -> T {
         let body = try JSONSerialization.data(withJSONObject: command)

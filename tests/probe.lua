@@ -1,5 +1,10 @@
 -- Installed only into the acceptance fixtures, never into shipping presets.
 local id = SMODS.current_mod.id
+local fastQuit = os.getenv("CUSTOS_TEST_SAVE_QUIT") == "1"
+if fastQuit then
+    G.SETTINGS.skip_splash = "Yes"
+    G.SETTINGS.tutorial_complete = true
+end
 print("CUSTOS_LOADED", id, love.filesystem.getSaveDirectory(), require("lovely").mod_dir)
 local update = Game.update
 local state, elapsed = "menu", 0
@@ -31,10 +36,16 @@ function Game:update(dt)
             assert(G.GAME.custos_probe == id)
             print("CUSTOS_RESUMED", id, G.GAME.pseudorandom.seed)
             state = "done"
+            if fastQuit then love.event.quit() end
         else
             G.GAME.custos_probe = id
             save_run()
             state = "saving"
+            if fastQuit then
+                print("CUSTOS_QUEUED", id, G.GAME.pseudorandom.seed)
+                state = "done"
+                love.event.quit()
+            end
         end
     elseif state == "saving" then
         local bytes = get_compressed(tostring(G.SETTINGS.profile) .. "/save.jkr")

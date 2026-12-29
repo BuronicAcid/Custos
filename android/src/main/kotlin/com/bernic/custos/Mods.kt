@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -77,7 +78,8 @@ private fun ModIcon(core: Core, row: JSONObject, size: Int = 64) {
         .background(Brush.linearGradient(listOf(colors.primaryContainer, colors.tertiaryContainer))),
         contentAlignment = Alignment.Center) {
         val img = bitmap
-        if (img != null) Image(img.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        if (img != null) Image(img.asImageBitmap(), null, Modifier.fillMaxSize(),
+            contentScale = if (img.width > img.height * 1.25f) ContentScale.Fit else ContentScale.Crop)
         else if (row.s("modId") == "CustosPlatform")
             Image(painterResource(R.drawable.custos), null, Modifier.fillMaxSize())
         else Text(row.s("name").filter { it.isLetterOrDigit() }.take(2).uppercase(),
@@ -299,7 +301,7 @@ private fun Details(model: LibraryModel, row: JSONObject) {
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
                     .onFailure { model.error = "找不到可打开链接的浏览器" }
             }) {
-                Icon(Icons.Filled.OpenInNew, null); Spacer(Modifier.width(8.dp)); Text("打开项目主页")
+                Icon(Icons.AutoMirrored.Filled.OpenInNew, null); Spacer(Modifier.width(8.dp)); Text("打开项目主页")
             }
         }
         if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
