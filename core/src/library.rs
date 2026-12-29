@@ -36,7 +36,9 @@ pub fn atomic_json(path: &Path, object: &impl Serialize) -> Result<()> {
 }
 
 pub fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
-    Ok(serde_json::from_reader(fs::File::open(path)?)?)
+    Ok(serde_json::from_reader(io::BufReader::new(
+        fs::File::open(path)?,
+    ))?)
 }
 
 fn safe_member(path: &Path) -> bool {

@@ -46,9 +46,12 @@ struct Listing {
     installed_version: String,
     #[serde(skip)]
     search: String,
+    #[serde(skip)]
+    repository: Option<String>,
 }
 impl Listing {
     fn prepare(&mut self) {
+        self.repository = providers::repo_key(&self.repo);
         self.search = format!(
             "{}\n{}\n{}\n{}\n{}\n{}",
             self.name,
@@ -100,7 +103,9 @@ fn load(root: &Path, source: &str) -> Option<Arc<Snapshot>> {
     if let Some(v) = memory().lock().unwrap().get(&path).cloned() {
         return Some(v);
     }
-    let data: Snapshot = read_json(&path).ok()?;
+    // These snapshots are validated and bounded when saved. Decode from a
+    // contiguous slice rather than performing one filesystem read per byte.
+    let data: Snapshot = serde_json::from_slice(&fs::read(&path).ok()?).ok()?;
     let prepared = data.prepare();
     let mut guard = memory().lock().unwrap();
     Some(guard.entry(path).or_insert(prepared).clone())
@@ -128,9 +133,9 @@ fn receipt(root: &Path, digest: &str) -> PathBuf {
 struct Index<'a> {
     by_id: HashMap<String, &'a Listing>,
     by_key: HashMap<&'a str, &'a Listing>,
-    by_repo: HashMap<String, &'a Listing>,
-    duplicates: HashSet<String>,
-    thumbnails: HashMap<String, &'a str>,
+    by_repo: HashMap<&'a str, &'a Listing>,
+    duplicates: HashSet<&'a str>,
+    thumbnails: HashMap<&'a str, &'a str>,
 }
 impl<'a> Index<'a> {
     fn new(snapshots: &'a [Arc<Snapshot>]) -> Self {
@@ -147,12 +152,12 @@ impl<'a> Index<'a> {
             if !row.mod_id.is_empty() {
                 out.by_id.entry(row.mod_id.to_lowercase()).or_insert(row);
             }
-            if let Some(repo) = providers::repo_key(&row.repo) {
-                if !per_provider.insert((&row.source, repo.clone())) {
-                    out.duplicates.insert(repo.clone());
+            if let Some(repo) = row.repository.as_deref() {
+                if !per_provider.insert((&row.source, repo)) {
+                    out.duplicates.insert(repo);
                 }
                 if row.source == "thunderstore" && !row.icon.is_empty() {
-                    out.thumbnails.insert(repo.clone(), &row.icon);
+                    out.thumbnails.insert(repo, &row.icon);
                 }
                 out.by_repo.entry(repo).or_insert(row);
             }
@@ -160,18 +165,21 @@ impl<'a> Index<'a> {
         out
     }
     fn preferred(&self, row: &Listing) -> bool {
-        let Some(repo) = providers::repo_key(&row.repo) else {
+        let Some(repo) = row.repository.as_deref() else {
             return true;
         };
-        self.duplicates.contains(&repo) || self.by_repo[&repo].key == row.key
+        self.duplicates.contains(repo) || self.by_repo[repo].key == row.key
     }
     fn enrich(&self, row: &mut Listing) {
-        if let Some(repo) = providers::repo_key(&row.repo).filter(|r| !self.duplicates.contains(r))
+        if let Some(repo) = row
+            .repository
+            .clone()
+            .filter(|r| !self.duplicates.contains(r.as_str()))
         {
-            if let Some(other) = self.by_repo.get(&repo) {
+            if let Some(other) = self.by_repo.get(repo.as_str()) {
                 local::merge(row, other)
             }
-            if let Some(icon) = self.thumbnails.get(&repo) {
+            if let Some(icon) = self.thumbnails.get(repo.as_str()) {
                 row.icon = icon.to_string()
             }
         }
@@ -239,7 +247,7 @@ fn page(root: &Path, q: &Value) -> Result<Value> {
                 local::merge(&mut row, o);
                 by_key.insert(o.key.clone(), s);
                 if let Some(repo) =
-                    providers::repo_key(&o.repo).filter(|r| !index.duplicates.contains(r))
+                    providers::repo_key(&o.repo).filter(|r| !index.duplicates.contains(r.as_str()))
                 {
                     by_repo.insert(repo, s);
                 }
@@ -248,8 +256,8 @@ fn page(root: &Path, q: &Value) -> Result<Value> {
             }
             row.key = format!("local:{}", p.id);
             row.installed(s);
-            index.enrich(&mut row);
             row.prepare();
+            index.enrich(&mut row);
             by_id.insert(id, s);
             if s.enabled {
                 enabled += 1
@@ -292,7 +300,7 @@ fn page(root: &Path, q: &Value) -> Result<Value> {
                 let selected = by_key
                     .get(&row.key)
                     .or_else(|| by_id.get(&row.mod_id.to_lowercase()))
-                    .or_else(|| providers::repo_key(&row.repo).and_then(|repo| by_repo.get(&repo)));
+                    .or_else(|| row.repository.as_ref().and_then(|repo| by_repo.get(repo)));
                 if let Some(s) = selected {
                     row.installed(s);
                     local::merge(&mut row, &local::listing(root, s));

@@ -8,9 +8,9 @@ import hashlib
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
-import tempfile
 from zipfile import ZipFile, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,6 +34,9 @@ SOURCES = {
     "lovesrc.zip": (
         "https://codeload.github.com/love2d/love-android/zip/55feb38fa144f4734c26742389f279fb07d955c0",
         "094b2c9786220e6b2e88ab42bf50815ef30582851d0eca3a5b68c08aa3e96447"),
+    "love115.zip": (
+        "https://codeload.github.com/love2d/love/zip/6eb8d546736d5915a8b5af30b2cf33456dfdcb1a",
+        "21634b85e02d4b616648a1b5d501c3188fb88f345a815d56a944d8b350f00a46"),
 }
 
 
@@ -84,7 +87,11 @@ def cargo(src, target, package, work):
     else:
         args += ["build", "--target", target]
     args += ["--lib", "--locked", "--release", "-p", package, "--target-dir", work]
-    subprocess.run(args, cwd=src, check=True, env=dict(os.environ, RUSTUP_TOOLCHAIN="stable"))
+    env = dict(os.environ, RUSTUP_TOOLCHAIN="stable")
+    if target == "aarch64-linux-android":
+        key = "CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS"
+        env[key] = env.get(key, "") + " -C link-arg=-Wl,-z,max-page-size=16384"
+    subprocess.run(args, cwd=src, check=True, env=env)
     return work / target / "release"
 
 
@@ -114,18 +121,66 @@ def resources(cache, out, android):
     bootstrap(dest / "custos.love")
     shutil.copyfile(ROOT / "Assets/Custos.png", dest / "Custos.png")
     shutil.copytree(ROOT / "Notices", dest / "Notices", dirs_exist_ok=True)
-def android_runtime(cache, out):
+def build_android_love(cache, out, native):
+    # The 11.5a APK libraries predate 16 KB Android devices. Rebuild the
+    # exact release plus its pinned LÖVE submodule for current phones.
+    ndk = Path(os.environ.get("ANDROID_NDK_HOME") or os.environ["ANDROID_NDK_ROOT"])
+    make = ndk / ("ndk-build.cmd" if os.name == "nt" else "ndk-build")
+    work = out.parent / "love-ndk"
+    work.mkdir(parents=True, exist_ok=True)
+    jni = work / "jni"
+    if not (jni / "love/Android.mk").exists():
+        if jni.is_dir():
+            shutil.rmtree(jni)
+        android = fresh_tree(work, "android-src", fetch(cache, "lovesrc.zip"))
+        library = fresh_tree(work, "love-src", fetch(cache, "love115.zip"))
+        shutil.move(android / "love/src/jni", jni)
+        if (jni / "love").exists():
+            (jni / "love").rmdir()
+        shutil.move(library, jni / "love")
+    # Cargo and Android builds target API 26+ and NDK r28+. Supply the two
+    # feature checks directly without invoking upstream's shell probes.
+    (jni / "Android.mk").write_text("LOVE_JNI_DIR := $(call my-dir)\n"
+        "IS_NDK_R17 := yes\nIS_ANDROID_21 := yes\nHAS_LOVE := yes\n"
+        "include $(call all-subdir-makefiles)\n")
+    subprocess.run([make, "-j" + str(min(os.cpu_count() or 4, 8)), "APP_ABI=arm64-v8a",
+                    "APP_PLATFORM=android-26", "APP_SUPPORT_FLEXIBLE_PAGE_SIZES=true",
+                    "APP_LDFLAGS=-llog -landroid -lz -fuse-ld=lld -Wl,-z,max-page-size=16384",
+                    "APP_SHORT_COMMANDS=true"], cwd=work, check=True)
+    for name in ("liblove.so", "libmpg123.so", "libopenal.so", "libc++_shared.so"):
+        shutil.copyfile(work / "libs/arm64-v8a" / name, native / name)
+
+
+def check_alignment(path):
+    with path.open("rb") as file:
+        header = file.read(64)
+        if header[:6] != b"\x7fELF\x02\x01" or struct.unpack_from("<H", header, 18)[0] != 183:
+            raise ValueError(f"Expected arm64 ELF library: {path}")
+        file.seek(struct.unpack_from("<Q", header, 32)[0])
+        size, count = struct.unpack_from("<HH", header, 54)
+        segments = [file.read(size) for _ in range(count)]
+    load = [s for s in segments if struct.unpack_from("<I", s)[0] == 1]
+    if not load or any(struct.unpack_from("<Q", s, 48)[0] < 16384 for s in load):
+        raise ValueError(f"Not aligned for 16 KB Android systems: {path}")
+
+
+def android_runtime(cache, out, from_source):
     drawable = out / "res/drawable-nodpi"
     drawable.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(ROOT / "Assets/Custos.png", drawable / "custos.png")
     native = out / "jniLibs/arm64-v8a"
     native.mkdir(parents=True, exist_ok=True)
-    with ZipFile(fetch(cache, "love.apk")) as z:
-        for lib in ("liblove.so", "libmpg123.so", "libopenal.so", "libc++_shared.so"):
-            (native / lib).write_bytes(z.read("lib/arm64-v8a/" + lib))
+    if from_source:
+        build_android_love(cache, out, native)
+    else:
+        with ZipFile(fetch(cache, "love.apk")) as z:
+            for lib in ("liblove.so", "libmpg123.so", "libopenal.so", "libc++_shared.so"):
+                (native / lib).write_bytes(z.read("lib/arm64-v8a/" + lib))
     sources = out / "java"
     with ZipFile(fetch(cache, "lovesrc.zip")) as z:
         for path in z.namelist():
+            if path.count("/") == 1 and path.endswith("/license.txt"):
+                (out / "Assets/Notices/LOVE-Android.txt").write_bytes(z.read(path))
             if not path.endswith(".java"):
                 continue
             name = path.split("/", 1)[1]
@@ -172,6 +227,7 @@ def main():
     ap.add_argument("--build", type=Path, default=ROOT / ".build/portable")
     ap.add_argument("--cache", type=Path)
     ap.add_argument("--prepare-only", action="store_true", help="Assemble sources, presets and LÖVE only")
+    ap.add_argument("--source-love", action="store_true", help="Build LÖVE for 16 KB Android from pinned sources")
     options = ap.parse_args()
     android = options.platform == "android"
     target = "aarch64-linux-android" if android else "x86_64-pc-windows-msvc"
@@ -183,7 +239,7 @@ def main():
     source = lovely(cache, out)
     shutil.copyfile(source / "LICENSE.md", out / "Assets/Notices/Lovely.txt")
     if android:
-        native = android_runtime(cache, out)
+        native = android_runtime(cache, out, options.source_love)
     else:
         native = out / "Runtime"
         native.mkdir(exist_ok=True)
@@ -199,6 +255,9 @@ def main():
             shutil.copyfile(core / "libcustos_core.so", native / "libcustos_core.so")
             shutil.copyfile(lib / "liblovely.so", native / "libcustos_lovely.so")
             jni(native)
+            if options.source_love:
+                for path in native.glob("*.so"):
+                    check_alignment(path)
         else:
             shutil.copyfile(core / "custos_core.dll", out / "custos_core.dll")
             shutil.copyfile(lib / "lovely.dll", native / "custos_lovely.dll")
